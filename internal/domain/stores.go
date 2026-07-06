@@ -76,9 +76,9 @@ type MemoryWithScore struct {
 // BeliefAtTime is a memory with its confidence reconstructed as of a past instant
 // (transaction-time reconstruction for the bitemporal "time machine").
 type BeliefAtTime struct {
-	ID         uuid.UUID `json:"id"`
-	Content    string    `json:"content"`
-	Type       string    `json:"type"`
+	ID         uuid.UUID  `json:"id"`
+	Content    string     `json:"content"`
+	Type       string     `json:"type"`
 	Confidence float32    `json:"confidence"`
 	Tier       MemoryTier `json:"tier,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
@@ -109,10 +109,13 @@ type MemoryStore interface {
 	GetRecentByType(ctx context.Context, agentID uuid.UUID, tenantID uuid.UUID, memType MemoryType, limit int) ([]MemoryWithScore, error)
 	UpdateReinforcement(ctx context.Context, id uuid.UUID, confidence float32, reinforcementCount int) error
 	UpdateConfidence(ctx context.Context, id uuid.UUID, confidence float32) error
-	// ApplyConfidenceDelta atomically adjusts confidence by delta (clamped to
-	// [0,1]) so concurrent decay (negative delta) and recall boosts compose
-	// without one clobbering the other's read-modify-write.
+	// ApplyConfidenceDelta atomically adjusts confidence (evidence) by delta
+	// (clamped to [0,1]). Only genuine evidence events use this; decay does not.
 	ApplyConfidenceDelta(ctx context.Context, id uuid.UUID, delta float32) error
+	// ApplyCurrencyDelta atomically adjusts the currency (freshness) axis by
+	// delta (clamped to [0,1]). Decay moves currency, never confidence, so the
+	// evidence axis stays invariant to elapsed time.
+	ApplyCurrencyDelta(ctx context.Context, id uuid.UUID, delta float32) error
 	// Admin correction methods
 	UpdateContent(ctx context.Context, id uuid.UUID, content string, embedding []float32) error
 	RedactContent(ctx context.Context, id uuid.UUID, tombstone string) error

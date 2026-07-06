@@ -152,6 +152,15 @@ func (m *mockMemoryStore) ApplyConfidenceDelta(ctx context.Context, id uuid.UUID
 	return nil
 }
 
+func (m *mockMemoryStore) ApplyCurrencyDelta(ctx context.Context, id uuid.UUID, delta float32) error {
+	mem, ok := m.memories[id]
+	if !ok {
+		return store.ErrNotFound
+	}
+	mem.Currency = clampCurrency(mem.Currency + delta)
+	return nil
+}
+
 // clampConf mirrors the store's ApplyConfidenceDelta clamp ([0, 0.99]) for mocks.
 func clampConf(v float32) float32 {
 	if v < 0 {
@@ -159,6 +168,16 @@ func clampConf(v float32) float32 {
 	}
 	if v > 0.99 {
 		return 0.99
+	}
+	return v
+}
+
+func clampCurrency(v float32) float32 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
 	}
 	return v
 }

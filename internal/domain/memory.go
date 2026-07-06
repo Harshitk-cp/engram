@@ -120,6 +120,15 @@ func DefaultDecayRate(b MemoryBinding) float32 {
 	}
 }
 
+// StalenessThreshold is the currency below which a memory is considered stale:
+// still valid (its evidence is unchanged) but not recently current, so recall
+// surfaces it with a staleness annotation rather than silently dropping it.
+const StalenessThreshold = 0.5
+
+func (m Memory) IsStale() bool {
+	return m.Currency < StalenessThreshold
+}
+
 func ComputeMemoryBinding(anchorID, sessionID *uuid.UUID) MemoryBinding {
 	if sessionID != nil {
 		return BindingSession
@@ -145,6 +154,7 @@ type Memory struct {
 	Source             string         `json:"source,omitempty"`
 	Provenance         Provenance     `json:"provenance"`
 	Confidence         float32        `json:"confidence"`
+	Currency           float32        `json:"currency"`
 	Metadata           map[string]any `json:"metadata,omitempty"`
 	EventDate          *time.Time     `json:"event_date,omitempty"`
 	ExpiresAt          *time.Time     `json:"expires_at,omitempty"`

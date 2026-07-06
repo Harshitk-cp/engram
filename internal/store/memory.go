@@ -76,20 +76,20 @@ func (s *MemoryStore) Create(ctx context.Context, m *domain.Memory) error {
 		quarantineReason = &m.QuarantineReason
 	}
 	return s.db.QueryRow(ctx,
-		`INSERT INTO memories (agent_id, tenant_id, type, content, embedding, embedding_provider, embedding_model, source, provenance, confidence, metadata, event_date, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, binding, anchor_id, session_id, quarantine_reason, quarantined_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $14, NOW(), $12, $13, NOW(), 0, $15, $16, $17, $18, $19)
-		 RETURNING id, created_at, updated_at, last_verified_at, last_accessed_at`,
+		`INSERT INTO memories (agent_id, tenant_id, type, content, embedding, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, event_date, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, binding, anchor_id, session_id, quarantine_reason, quarantined_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, DEFAULT, $11, $14, NOW(), $12, $13, NOW(), 0, $15, $16, $17, $18, $19)
+		 RETURNING id, created_at, updated_at, last_verified_at, last_accessed_at, currency`,
 		m.AgentID, m.TenantID, m.Type, m.Content, embedding, m.EmbeddingProvider, m.EmbeddingModel, m.Source, m.Provenance, m.Confidence, m.Metadata, m.ReinforcementCount, m.DecayRate, m.EventDate, m.Binding, m.AnchorID, m.SessionID, quarantineReason, m.QuarantinedAt,
-	).Scan(&m.ID, &m.CreatedAt, &m.UpdatedAt, &m.LastVerifiedAt, &m.LastAccessedAt)
+	).Scan(&m.ID, &m.CreatedAt, &m.UpdatedAt, &m.LastVerifiedAt, &m.LastAccessedAt, &m.Currency)
 }
 
 func (s *MemoryStore) GetByID(ctx context.Context, id uuid.UUID, tenantID uuid.UUID) (*domain.Memory, error) {
 	m := &domain.Memory{}
 	err := s.db.QueryRow(ctx,
-		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id
+		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id
 		 FROM memories WHERE id = $1 AND tenant_id = $2 AND is_archived = FALSE`,
 		id, tenantID,
-	).Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt, &m.Binding, &m.AnchorID, &m.SessionID)
+	).Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Currency, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt, &m.Binding, &m.AnchorID, &m.SessionID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -102,10 +102,10 @@ func (s *MemoryStore) GetByID(ctx context.Context, id uuid.UUID, tenantID uuid.U
 func (s *MemoryStore) GetByIDOnly(ctx context.Context, id uuid.UUID) (*domain.Memory, error) {
 	m := &domain.Memory{}
 	err := s.db.QueryRow(ctx,
-		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at
+		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at
 		 FROM memories WHERE id = $1 AND is_archived = FALSE LIMIT 1`,
 		id,
-	).Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt)
+	).Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Currency, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -193,7 +193,7 @@ func (s *MemoryStore) ListByAnchor(ctx context.Context, anchorID, tenantID uuid.
 		limit = 100
 	}
 	rows, err := s.db.Query(ctx,
-		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id
+		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id
 		 FROM memories
 		 WHERE anchor_id = $1 AND tenant_id = $2 AND is_archived = FALSE
 		 ORDER BY confidence DESC, created_at DESC
@@ -208,7 +208,7 @@ func (s *MemoryStore) ListByAnchor(ctx context.Context, anchorID, tenantID uuid.
 	var memories []domain.Memory
 	for rows.Next() {
 		var m domain.Memory
-		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt, &m.Binding, &m.AnchorID, &m.SessionID); err != nil {
+		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Currency, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt, &m.Binding, &m.AnchorID, &m.SessionID); err != nil {
 			return nil, err
 		}
 		memories = append(memories, m)
@@ -378,7 +378,7 @@ func (s *MemoryStore) ListCanon(ctx context.Context, tenantID uuid.UUID, limit i
 		limit = 100
 	}
 	rows, err := s.db.Query(ctx,
-		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id
+		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id
 		 FROM memories
 		 WHERE tenant_id = $1 AND binding = 'canon' AND is_archived = FALSE
 		 ORDER BY confidence DESC, created_at DESC
@@ -393,7 +393,7 @@ func (s *MemoryStore) ListCanon(ctx context.Context, tenantID uuid.UUID, limit i
 	var memories []domain.Memory
 	for rows.Next() {
 		var m domain.Memory
-		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt, &m.Binding, &m.AnchorID, &m.SessionID); err != nil {
+		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Currency, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt, &m.Binding, &m.AnchorID, &m.SessionID); err != nil {
 			return nil, err
 		}
 		memories = append(memories, m)
@@ -404,13 +404,13 @@ func (s *MemoryStore) ListCanon(ctx context.Context, tenantID uuid.UUID, limit i
 func (s *MemoryStore) FindCanonByContent(ctx context.Context, tenantID uuid.UUID, content string) (*domain.Memory, error) {
 	var m domain.Memory
 	err := s.db.QueryRow(ctx,
-		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id
+		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id
 		 FROM memories
 		 WHERE tenant_id = $1 AND binding = 'canon' AND is_archived = FALSE AND content = $2
 		 ORDER BY created_at ASC
 		 LIMIT 1`,
 		tenantID, content,
-	).Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt, &m.Binding, &m.AnchorID, &m.SessionID)
+	).Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Currency, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt, &m.Binding, &m.AnchorID, &m.SessionID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -536,7 +536,7 @@ func (s *MemoryStore) Recall(ctx context.Context, embedding []float32, agentID u
 		query = fmt.Sprintf(
 			`WITH ranked AS (
 			   SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model,
-			          source, provenance, confidence, metadata, event_date, last_verified_at, reinforcement_count,
+			          source, provenance, confidence, currency, metadata, event_date, last_verified_at, reinforcement_count,
 			          decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id,
 			          (embedding <=> $%d) AS vec_dist,
 			          COALESCE(
@@ -552,7 +552,7 @@ func (s *MemoryStore) Recall(ctx context.Context, embedding []float32, agentID u
 			   WHERE %s
 			 )
 			 SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model,
-			        source, provenance, confidence, metadata, event_date, last_verified_at, reinforcement_count,
+			        source, provenance, confidence, currency, metadata, event_date, last_verified_at, reinforcement_count,
 			        decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id,
 			        (1 - vec_dist) + $%d * relative_recency AS score
 			 FROM ranked
@@ -565,7 +565,7 @@ func (s *MemoryStore) Recall(ctx context.Context, embedding []float32, agentID u
 		)
 	} else {
 		query = fmt.Sprintf(
-			`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, metadata, event_date, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id,
+			`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, event_date, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id,
 			        1 - (embedding <=> $%d) AS score
 			 FROM memories
 			 WHERE %s
@@ -590,7 +590,7 @@ func (s *MemoryStore) Recall(ctx context.Context, embedding []float32, agentID u
 		err := rows.Scan(
 			&ms.ID, &ms.AgentID, &ms.TenantID, &ms.Type, &ms.Content,
 			&ms.EmbeddingProvider, &ms.EmbeddingModel,
-			&ms.Source, &ms.Provenance, &ms.Confidence, &ms.Metadata, &ms.EventDate,
+			&ms.Source, &ms.Provenance, &ms.Confidence, &ms.Currency, &ms.Metadata, &ms.EventDate,
 			&ms.LastVerifiedAt, &ms.ReinforcementCount, &ms.DecayRate, &ms.LastAccessedAt, &ms.AccessCount, &ms.CreatedAt, &ms.UpdatedAt,
 			&ms.Binding, &ms.AnchorID, &ms.SessionID,
 			&ms.Score,
@@ -636,7 +636,7 @@ func (s *MemoryStore) RecallExhaustive(ctx context.Context, queryEmbedding []flo
 		queryArgs := append([]any{agentID, tenantID, pageSize, offset}, anchorArg...)
 		rows, err := s.db.Query(ctx,
 			fmt.Sprintf(`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model,
-			        source, provenance, confidence, metadata, event_date, last_verified_at,
+			        source, provenance, confidence, currency, metadata, event_date, last_verified_at,
 			        reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at,
 			        embedding
 			 FROM memories
@@ -656,7 +656,7 @@ func (s *MemoryStore) RecallExhaustive(ctx context.Context, queryEmbedding []flo
 			err := rows.Scan(
 				&ms.ID, &ms.AgentID, &ms.TenantID, &ms.Type, &ms.Content,
 				&ms.EmbeddingProvider, &ms.EmbeddingModel,
-				&ms.Source, &ms.Provenance, &ms.Confidence, &ms.Metadata, &ms.EventDate,
+				&ms.Source, &ms.Provenance, &ms.Confidence, &ms.Currency, &ms.Metadata, &ms.EventDate,
 				&ms.LastVerifiedAt, &ms.ReinforcementCount, &ms.DecayRate,
 				&ms.LastAccessedAt, &ms.AccessCount, &ms.CreatedAt, &ms.UpdatedAt,
 				&embVec,
@@ -743,7 +743,7 @@ func (s *MemoryStore) RecallHybrid(ctx context.Context, query string, queryEmbed
 		  FULL OUTER JOIN vec_ranked v ON b.id = v.id
 		)
 		SELECT m.id, m.agent_id, m.tenant_id, m.type, m.content, m.embedding_provider, m.embedding_model,
-		       m.source, m.provenance, m.confidence, m.metadata, m.event_date, m.last_verified_at,
+		       m.source, m.provenance, m.confidence, m.currency, m.metadata, m.event_date, m.last_verified_at,
 		       m.reinforcement_count, m.decay_rate, m.last_accessed_at, m.access_count,
 		       m.created_at, m.updated_at, r.rrf_score AS score
 		FROM rrf r JOIN memories m ON m.id = r.id
@@ -764,7 +764,7 @@ func (s *MemoryStore) RecallHybrid(ctx context.Context, query string, queryEmbed
 		err := rows.Scan(
 			&ms.ID, &ms.AgentID, &ms.TenantID, &ms.Type, &ms.Content,
 			&ms.EmbeddingProvider, &ms.EmbeddingModel,
-			&ms.Source, &ms.Provenance, &ms.Confidence, &ms.Metadata, &ms.EventDate,
+			&ms.Source, &ms.Provenance, &ms.Confidence, &ms.Currency, &ms.Metadata, &ms.EventDate,
 			&ms.LastVerifiedAt, &ms.ReinforcementCount, &ms.DecayRate,
 			&ms.LastAccessedAt, &ms.AccessCount, &ms.CreatedAt, &ms.UpdatedAt,
 			&ms.Score,
@@ -807,7 +807,7 @@ func (s *MemoryStore) CountByAgentAndType(ctx context.Context, agentID uuid.UUID
 
 func (s *MemoryStore) ListOldestByAgentAndType(ctx context.Context, agentID uuid.UUID, memType domain.MemoryType, limit int) ([]domain.Memory, error) {
 	rows, err := s.db.Query(ctx,
-		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at
+		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at
 		 FROM memories WHERE agent_id = $1 AND type = $2 AND is_archived = FALSE
 		 ORDER BY created_at ASC
 		 LIMIT $3`,
@@ -821,7 +821,7 @@ func (s *MemoryStore) ListOldestByAgentAndType(ctx context.Context, agentID uuid
 	var memories []domain.Memory
 	for rows.Next() {
 		var m domain.Memory
-		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Currency, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt); err != nil {
 			return nil, err
 		}
 		memories = append(memories, m)
@@ -868,7 +868,7 @@ func (s *MemoryStore) FindSimilar(ctx context.Context, agentID uuid.UUID, tenant
 	vec := pgvector.NewVector(embedding)
 
 	rows, err := s.db.Query(ctx,
-		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, metadata, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id,
+		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id,
 		        embedding::text,
 		        1 - (embedding <=> $1) AS score
 		 FROM memories
@@ -888,7 +888,7 @@ func (s *MemoryStore) FindSimilar(ctx context.Context, agentID uuid.UUID, tenant
 		err := rows.Scan(
 			&ms.ID, &ms.AgentID, &ms.TenantID, &ms.Type, &ms.Content,
 			&ms.EmbeddingProvider, &ms.EmbeddingModel,
-			&ms.Source, &ms.Provenance, &ms.Confidence, &ms.Metadata, &ms.LastVerifiedAt, &ms.ReinforcementCount, &ms.DecayRate, &ms.LastAccessedAt, &ms.AccessCount, &ms.CreatedAt, &ms.UpdatedAt,
+			&ms.Source, &ms.Provenance, &ms.Confidence, &ms.Currency, &ms.Metadata, &ms.LastVerifiedAt, &ms.ReinforcementCount, &ms.DecayRate, &ms.LastAccessedAt, &ms.AccessCount, &ms.CreatedAt, &ms.UpdatedAt,
 			&ms.Binding, &ms.AnchorID, &ms.SessionID,
 			&embVec,
 			&ms.Score,
@@ -909,7 +909,7 @@ func (s *MemoryStore) FindSimilar(ctx context.Context, agentID uuid.UUID, tenant
 
 func (s *MemoryStore) GetRecentByType(ctx context.Context, agentID uuid.UUID, tenantID uuid.UUID, memType domain.MemoryType, limit int) ([]domain.MemoryWithScore, error) {
 	rows, err := s.db.Query(ctx,
-		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, metadata, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id,
+		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id,
 		        embedding::text,
 		        1.0::float4 AS score
 		 FROM memories
@@ -930,7 +930,7 @@ func (s *MemoryStore) GetRecentByType(ctx context.Context, agentID uuid.UUID, te
 		if err := rows.Scan(
 			&ms.ID, &ms.AgentID, &ms.TenantID, &ms.Type, &ms.Content,
 			&ms.EmbeddingProvider, &ms.EmbeddingModel,
-			&ms.Source, &ms.Provenance, &ms.Confidence, &ms.Metadata, &ms.LastVerifiedAt, &ms.ReinforcementCount, &ms.DecayRate, &ms.LastAccessedAt, &ms.AccessCount, &ms.CreatedAt, &ms.UpdatedAt,
+			&ms.Source, &ms.Provenance, &ms.Confidence, &ms.Currency, &ms.Metadata, &ms.LastVerifiedAt, &ms.ReinforcementCount, &ms.DecayRate, &ms.LastAccessedAt, &ms.AccessCount, &ms.CreatedAt, &ms.UpdatedAt,
 			&ms.Binding, &ms.AnchorID, &ms.SessionID,
 			&embVec,
 			&ms.Score,
@@ -943,10 +943,12 @@ func (s *MemoryStore) GetRecentByType(ctx context.Context, agentID uuid.UUID, te
 	return results, rows.Err()
 }
 
-// UpdateReinforcement atomically updates confidence, reinforcement_count, and last_verified_at.
+// UpdateReinforcement atomically updates confidence, reinforcement_count and
+// last_verified_at. Reinforcement is a verification event, so currency also
+// resets to 1.0 (fully current).
 func (s *MemoryStore) UpdateReinforcement(ctx context.Context, id uuid.UUID, confidence float32, reinforcementCount int) error {
 	tag, err := s.db.Exec(ctx,
-		`UPDATE memories SET confidence = $1, reinforcement_count = $2, last_verified_at = NOW(), updated_at = NOW() WHERE id = $3`,
+		`UPDATE memories SET confidence = $1, currency = 1.0, reinforcement_count = $2, last_verified_at = NOW(), updated_at = NOW() WHERE id = $3`,
 		confidence, reinforcementCount, id,
 	)
 	if err != nil {
@@ -980,6 +982,27 @@ func (s *MemoryStore) ApplyConfidenceDelta(ctx context.Context, id uuid.UUID, de
 	tag, err := s.db.Exec(ctx,
 		`UPDATE memories
 		 SET confidence = GREATEST(0, LEAST(confidence + $2, 0.99)),
+		     updated_at = NOW()
+		 WHERE id = $1`,
+		id, delta,
+	)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ApplyCurrencyDelta atomically adjusts currency (freshness) by delta, clamped to
+// [0, 1]. Decay applies its computed change here as a relative delta so a
+// concurrent access refresh (IncrementAccessAndBoost) is not clobbered, and — the
+// point of issue #7 — the evidence axis (confidence) is never moved by elapsed time.
+func (s *MemoryStore) ApplyCurrencyDelta(ctx context.Context, id uuid.UUID, delta float32) error {
+	tag, err := s.db.Exec(ctx,
+		`UPDATE memories
+		 SET currency = GREATEST(0, LEAST(currency + $2, 1.0)),
 		     updated_at = NOW()
 		 WHERE id = $1`,
 		id, delta,
@@ -1055,7 +1078,7 @@ const decayBatchLimit = 10000
 
 func (s *MemoryStore) GetByAgentForDecay(ctx context.Context, agentID uuid.UUID) ([]domain.Memory, error) {
 	rows, err := s.db.Query(ctx,
-		`SELECT id, agent_id, tenant_id, type, content, embedding, embedding_provider, embedding_model, source, provenance, confidence, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at
+		`SELECT id, agent_id, tenant_id, type, content, embedding, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at
 		 FROM memories WHERE agent_id = $1 AND is_archived = FALSE AND binding <> 'quarantine'
 		 ORDER BY last_accessed_at ASC NULLS FIRST
 		 LIMIT $2`,
@@ -1070,7 +1093,7 @@ func (s *MemoryStore) GetByAgentForDecay(ctx context.Context, agentID uuid.UUID)
 	for rows.Next() {
 		var m domain.Memory
 		var emb pgvector.Vector
-		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &emb, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &emb, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Currency, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt); err != nil {
 			return nil, err
 		}
 		m.Embedding = emb.Slice()
@@ -1175,7 +1198,7 @@ func (s *MemoryStore) IncrementAccessAndBoost(ctx context.Context, id uuid.UUID,
 		`UPDATE memories
 		 SET access_count = access_count + 1,
 		     last_accessed_at = NOW(),
-		     confidence = LEAST(confidence + $2, 0.99),
+		     currency = LEAST(currency + $2, 1.0),
 		     updated_at = NOW()
 		 WHERE id = $1`,
 		id, boost,
@@ -1196,7 +1219,7 @@ func (s *MemoryStore) GetByTier(ctx context.Context, agentID uuid.UUID, tenantID
 	}
 
 	rows, err := s.db.Query(ctx,
-		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at
+		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at
 		 FROM memories
 		 WHERE agent_id = $1 AND tenant_id = $2 AND confidence > $3 AND confidence <= $4 AND is_archived = FALSE
 		 ORDER BY confidence DESC
@@ -1211,7 +1234,7 @@ func (s *MemoryStore) GetByTier(ctx context.Context, agentID uuid.UUID, tenantID
 	var memories []domain.Memory
 	for rows.Next() {
 		var m domain.Memory
-		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Currency, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt); err != nil {
 			return nil, err
 		}
 		memories = append(memories, m)
@@ -1271,7 +1294,7 @@ func (s *MemoryStore) GetNeedsReview(ctx context.Context, agentID uuid.UUID, ten
 	}
 
 	rows, err := s.db.Query(ctx,
-		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at
+		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at
 		 FROM memories
 		 WHERE agent_id = $1 AND tenant_id = $2 AND needs_review = true AND is_archived = FALSE
 		 ORDER BY updated_at DESC
@@ -1286,7 +1309,7 @@ func (s *MemoryStore) GetNeedsReview(ctx context.Context, agentID uuid.UUID, ten
 	var memories []domain.Memory
 	for rows.Next() {
 		var m domain.Memory
-		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Currency, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt); err != nil {
 			return nil, err
 		}
 		memories = append(memories, m)
@@ -1336,7 +1359,7 @@ func (s *MemoryStore) ListByAgentFiltered(ctx context.Context, agentID, tenantID
 
 	args = append(args, limit, offset)
 	rows, err := s.db.Query(ctx,
-		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id
+		`SELECT id, agent_id, tenant_id, type, content, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at, binding, anchor_id, session_id
 		 FROM memories WHERE `+where+
 			fmt.Sprintf(" ORDER BY confidence DESC, created_at DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args)),
 		args...,
@@ -1348,7 +1371,7 @@ func (s *MemoryStore) ListByAgentFiltered(ctx context.Context, agentID, tenantID
 	var memories []domain.Memory
 	for rows.Next() {
 		var m domain.Memory
-		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt, &m.Binding, &m.AnchorID, &m.SessionID); err != nil {
+		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider, &m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Currency, &m.Metadata, &m.ExpiresAt, &m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount, &m.CreatedAt, &m.UpdatedAt, &m.Binding, &m.AnchorID, &m.SessionID); err != nil {
 			return nil, 0, err
 		}
 		memories = append(memories, m)

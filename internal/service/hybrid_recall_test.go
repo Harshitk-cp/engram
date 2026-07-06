@@ -192,6 +192,28 @@ func (m *mockEntityStore) UpdateEmbedding(ctx context.Context, id uuid.UUID, emb
 	return nil
 }
 
+// TestBlendSalience locks in the live-recall ranking behaviour for issue #7: at
+// equal base relevance, a stale (low-currency) or weakly-evidenced belief ranks
+// below a fresh, strongly-evidenced one, and memories with unset axes are not
+// penalised.
+func TestBlendSalience(t *testing.T) {
+	const base = 0.9
+	fresh := domain.Memory{Confidence: 0.8, Currency: 1.0}
+	stale := domain.Memory{Confidence: 0.8, Currency: 0.2}
+	weak := domain.Memory{Confidence: 0.3, Currency: 1.0}
+
+	fs := blendSalience(base, fresh)
+	if ss := blendSalience(base, stale); !(fs > ss) {
+		t.Errorf("stale memory should rank below fresh at equal evidence: fresh=%v stale=%v", fs, ss)
+	}
+	if ws := blendSalience(base, weak); !(fs > ws) {
+		t.Errorf("weakly-evidenced memory should rank below strong at equal currency: strong=%v weak=%v", fs, ws)
+	}
+	if got := blendSalience(base, domain.Memory{}); got != base {
+		t.Errorf("unset axes must default to fully-present (no penalty), got %v want %v", got, base)
+	}
+}
+
 func TestHybridRecallService_VectorOnlyRecall(t *testing.T) {
 	// Setup
 	memStore := newMockMemoryStore()
