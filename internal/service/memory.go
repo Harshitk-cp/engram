@@ -472,6 +472,7 @@ func (s *MemoryService) createWithOptions(ctx context.Context, m *domain.Memory,
 				} else {
 					m.ID = reinforcementCandidate.ID
 					m.Confidence = newConfidence
+					m.Currency = 1.0
 					m.ReinforcementCount = newCount
 					m.CreatedAt = reinforcementCandidate.CreatedAt
 					m.UpdatedAt = reinforcementCandidate.UpdatedAt

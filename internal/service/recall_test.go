@@ -47,7 +47,11 @@ func TestRecallScorer_Score(t *testing.T) {
 	}
 }
 
-func TestRecallScorer_FreshnessDecay(t *testing.T) {
+// Post issue #7 the freshness axis is the stored currency value (moved by decay,
+// reset on verification), not a function of UpdatedAt. Salience folds evidence x
+// currency, and the legacy Freshness/Confidence/FinalScore fields alias the new
+// Currency/Evidence/Salience axes.
+func TestRecallScorer_CurrencyDrivesSalience(t *testing.T) {
 	scorer := NewRecallScorer()
 	now := time.Now()
 
@@ -57,6 +61,7 @@ func TestRecallScorer_FreshnessDecay(t *testing.T) {
 			Content:    "test",
 			Type:       domain.MemoryTypeFact,
 			Confidence: 1.0,
+			Currency:   0.4, // stale but high-evidence
 			UpdatedAt:  now.Add(-24 * time.Hour),
 		},
 		Score: 1.0,
@@ -64,11 +69,21 @@ func TestRecallScorer_FreshnessDecay(t *testing.T) {
 
 	scored := scorer.Score(mem, now)
 
-	if scored.Breakdown.Freshness >= 1.0 {
-		t.Errorf("expected freshness < 1.0 for day-old memory, got %f", scored.Breakdown.Freshness)
+	if scored.Breakdown.Currency >= 1.0 || scored.Breakdown.Currency <= 0 {
+		t.Errorf("expected 0 < currency < 1, got %f", scored.Breakdown.Currency)
 	}
-	if scored.Breakdown.Freshness < 0.99 {
-		t.Errorf("freshness decayed too much for 24h, got %f", scored.Breakdown.Freshness)
+	if scored.Breakdown.Freshness != scored.Breakdown.Currency {
+		t.Errorf("freshness must alias currency, got %f vs %f", scored.Breakdown.Freshness, scored.Breakdown.Currency)
+	}
+	if scored.Breakdown.Evidence != scored.Breakdown.Confidence {
+		t.Errorf("evidence must alias confidence, got %f vs %f", scored.Breakdown.Evidence, scored.Breakdown.Confidence)
+	}
+	want := scored.Breakdown.Similarity * scored.Breakdown.Evidence * scored.Breakdown.Currency
+	if scored.Breakdown.Salience != want {
+		t.Errorf("expected salience %f (similarity x evidence x currency), got %f", want, scored.Breakdown.Salience)
+	}
+	if scored.Breakdown.Salience != scored.Breakdown.FinalScore {
+		t.Errorf("final_score must alias salience, got %f vs %f", scored.Breakdown.FinalScore, scored.Breakdown.Salience)
 	}
 }
 

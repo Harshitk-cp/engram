@@ -39,13 +39,13 @@ const (
 // DecayResult contains detailed information about a memory's decay
 type DecayResult struct {
 	MemoryID          uuid.UUID `json:"memory_id"`
-	OldConfidence     float32   `json:"old_confidence"`
-	NewConfidence     float32   `json:"new_confidence"`
+	OldCurrency       float32   `json:"old_currency"`
+	NewCurrency       float32   `json:"new_currency"`
 	CompetitorCount   int       `json:"competitor_count"`
 	CompetitionFactor float64   `json:"competition_factor"`
 	EffectiveDecay    float64   `json:"effective_decay_rate"`
 	HoursSinceAccess  float64   `json:"hours_since_access"`
-	WasArchived       bool      `json:"was_archived"`
+	NeedsReview       bool      `json:"needs_review"`
 }
 
 // BatchDecayResult contains results from a batch decay operation
@@ -153,24 +153,22 @@ func (s *DecayService) SetUnitOfWork(uow *store.UnitOfWork) {
 	s.uow = uow
 }
 
-func buildDecayMutation(mem *domain.Memory, dr *DecayResult, archived bool) *domain.MutationLog {
-	oldConf := dr.OldConfidence
-	newConf := dr.NewConfidence
-	reason := "decay: competition-aware confidence decay"
-	if archived {
-		reason = "decay: archived below confidence floor"
+func buildDecayMutation(mem *domain.Memory, dr *DecayResult, flagged bool) *domain.MutationLog {
+	reason := "decay: competition-aware currency (freshness) decay"
+	if flagged {
+		reason = "decay: flagged for re-verification below currency floor"
 	}
 
 	return &domain.MutationLog{
-		MemoryID:      mem.ID,
-		AgentID:       mem.AgentID,
-		TenantID:      &mem.TenantID,
-		MutationType:  domain.MutationDecay,
-		SourceType:    domain.MutationSourceSystem,
-		OldConfidence: &oldConf,
-		NewConfidence: &newConf,
-		Reason:        reason,
+		MemoryID:     mem.ID,
+		AgentID:      mem.AgentID,
+		TenantID:     &mem.TenantID,
+		MutationType: domain.MutationDecay,
+		SourceType:   domain.MutationSourceSystem,
+		Reason:       reason,
 		Metadata: map[string]any{
+			"old_currency":         dr.OldCurrency,
+			"new_currency":         dr.NewCurrency,
 			"hours_since_access":   dr.HoursSinceAccess,
 			"competitor_count":     dr.CompetitorCount,
 			"effective_decay_rate": dr.EffectiveDecay,
@@ -181,17 +179,21 @@ func buildDecayMutation(mem *domain.Memory, dr *DecayResult, archived bool) *dom
 // applyDecayWrite persists a memory's decay (archive or confidence update) and its
 // audit row atomically when a unit of work is wired, falling back to non-atomic
 // writes otherwise.
-func (s *DecayService) applyDecayWrite(ctx context.Context, mem *domain.Memory, dr *DecayResult, archived bool) error {
-	mutation := buildDecayMutation(mem, dr, archived)
+func (s *DecayService) applyDecayWrite(ctx context.Context, mem *domain.Memory, dr *DecayResult, flagged bool) error {
+	mutation := buildDecayMutation(mem, dr, flagged)
 
 	stateChange := func(mem domainMemoryWriter) error {
-		if archived {
-			return mem.Archive(ctx, dr.MemoryID)
+		// Currency (freshness) decays as a relative delta (NewCurrency-OldCurrency,
+		// <= 0) so a concurrent access refresh is not clobbered. Confidence
+		// (evidence) is deliberately never touched — that is what keeps calibration
+		// invariant to elapsed time (issue #7).
+		if err := mem.ApplyCurrencyDelta(ctx, dr.MemoryID, dr.NewCurrency-dr.OldCurrency); err != nil {
+			return err
 		}
-		// Apply decay as a relative delta (NewConfidence - OldConfidence, <= 0)
-		// rather than an absolute SET from the stale snapshot, so a recall boost
-		// landing between the snapshot read and this write is not clobbered.
-		return mem.ApplyConfidenceDelta(ctx, dr.MemoryID, dr.NewConfidence-dr.OldConfidence)
+		if flagged {
+			return mem.SetNeedsReview(ctx, dr.MemoryID, true)
+		}
+		return nil
 	}
 
 	if s.uow != nil {
@@ -218,8 +220,8 @@ func (s *DecayService) applyDecayWrite(ctx context.Context, mem *domain.Memory, 
 // domainMemoryWriter is the subset of memory-store writes used by decay; both the
 // domain interface and the tx-bound store satisfy it.
 type domainMemoryWriter interface {
-	Archive(ctx context.Context, id uuid.UUID) error
-	ApplyConfidenceDelta(ctx context.Context, id uuid.UUID, delta float32) error
+	ApplyCurrencyDelta(ctx context.Context, id uuid.UUID, delta float32) error
+	SetNeedsReview(ctx context.Context, id uuid.UUID, needsReview bool) error
 }
 
 // Start begins the background decay worker
@@ -305,8 +307,8 @@ func (s *DecayService) ApplyDecay(ctx context.Context, memory *domain.Memory, al
 // (possibly per-tenant) decay settings.
 func (s *DecayService) applyDecayEff(ctx context.Context, memory *domain.Memory, allMemories []domain.Memory, eff effDecay) *DecayResult {
 	result := &DecayResult{
-		MemoryID:      memory.ID,
-		OldConfidence: memory.Confidence,
+		MemoryID:    memory.ID,
+		OldCurrency: memory.Currency,
 	}
 
 	// Calculate time since last access
@@ -320,44 +322,46 @@ func (s *DecayService) applyDecayEff(ctx context.Context, memory *domain.Memory,
 
 	// No decay for recently accessed memories
 	if hoursSinceAccess < MinHoursForDecay {
-		result.NewConfidence = memory.Confidence
+		result.NewCurrency = memory.Currency
 		return result
 	}
 
 	competitors := s.findCompetitors(memory, allMemories)
 	result.CompetitorCount = len(competitors)
 
+	// Competition is measured on the evidence axis: a neighbouring belief with
+	// stronger evidence makes this one lose currency faster.
 	competitionFactor := s.calculateCompetition(memory, competitors, eff.competitionWeight)
 	result.CompetitionFactor = competitionFactor
 
 	effectiveDecay := eff.baseRate * (1 + competitionFactor)
 	result.EffectiveDecay = effectiveDecay
 
-	// Distance-to-floor decay: conf_new = floor + (conf - floor) × exp(-λ_eff × t)
-	distanceToFloor := float64(memory.Confidence) - eff.floor
+	// Distance-to-floor decay on currency: cur_new = floor + (cur - floor) × exp(-λ_eff × t)
+	distanceToFloor := float64(memory.Currency) - eff.floor
 	decayFactor := math.Exp(-effectiveDecay * hoursSinceAccess)
-	newConfidence := eff.floor + distanceToFloor*decayFactor
+	newCurrency := eff.floor + distanceToFloor*decayFactor
 
-	// Apply reinforcement bonus (well-reinforced memories resist decay)
+	// Well-reinforced memories resist decay (they stay current longer).
 	if memory.ReinforcementCount > 0 {
 
 		reinforcementBonus := 1.0 + 0.15*math.Log(float64(memory.ReinforcementCount+1))
 
 		resistanceFactor := 1.0 - 1.0/reinforcementBonus
-		newConfidence = newConfidence + (float64(memory.Confidence)-newConfidence)*resistanceFactor
+		newCurrency = newCurrency + (float64(memory.Currency)-newCurrency)*resistanceFactor
 	}
 
-	if newConfidence < eff.floor {
-		newConfidence = eff.floor
+	if newCurrency < eff.floor {
+		newCurrency = eff.floor
 	}
-	if newConfidence > float64(memory.Confidence) {
-		newConfidence = float64(memory.Confidence)
+	if newCurrency > float64(memory.Currency) {
+		newCurrency = float64(memory.Currency)
 	}
 
-	result.NewConfidence = float32(newConfidence)
+	result.NewCurrency = float32(newCurrency)
 
-	if result.NewConfidence < float32(eff.archiveThreshold) {
-		result.WasArchived = true
+	if result.NewCurrency < float32(eff.archiveThreshold) {
+		result.NeedsReview = true
 	}
 
 	return result
@@ -453,32 +457,20 @@ func (s *DecayService) BatchDecay(ctx context.Context, agentID uuid.UUID) (*Batc
 
 		decayResult := s.applyDecayEff(ctx, mem, memories, eff)
 
-		confidenceDelta := math.Abs(float64(decayResult.NewConfidence - decayResult.OldConfidence))
-		if confidenceDelta < 0.001 {
+		currencyDelta := math.Abs(float64(decayResult.NewCurrency - decayResult.OldCurrency))
+		if currencyDelta < 0.001 && !decayResult.NeedsReview {
 			continue
 		}
 
-		oldTier := domain.ComputeTier(float64(decayResult.OldConfidence))
-		newTier := domain.ComputeTier(float64(decayResult.NewConfidence))
-		if oldTier != newTier {
-			result.TierTransitions = append(result.TierTransitions, domain.TierTransition{
-				MemoryID:   mem.ID,
-				FromTier:   oldTier,
-				ToTier:     newTier,
-				Reason:     "decay",
-				OccurredAt: time.Now(),
-			})
-		}
-
-		if err := s.applyDecayWrite(ctx, mem, decayResult, decayResult.WasArchived); err != nil {
+		if err := s.applyDecayWrite(ctx, mem, decayResult, decayResult.NeedsReview); err != nil {
 			s.logger.Debug("failed to apply decay",
 				zap.String("memory_id", mem.ID.String()),
 				zap.Error(err))
 			result.Errors++
 			continue
 		}
-		if decayResult.WasArchived {
-			result.Archived++
+		if decayResult.NeedsReview {
+			result.Archived++ // counts memories flagged for re-verification (no longer hard-archived)
 		} else {
 			result.Decayed++
 		}
@@ -538,28 +530,16 @@ func (s *DecayService) BatchDecayWithDetails(ctx context.Context, agentID uuid.U
 		decayResult := s.applyDecayEff(ctx, mem, memories, eff)
 		result.Details = append(result.Details, *decayResult)
 
-		confidenceDelta := math.Abs(float64(decayResult.NewConfidence - decayResult.OldConfidence))
-		if confidenceDelta < 0.001 {
+		currencyDelta := math.Abs(float64(decayResult.NewCurrency - decayResult.OldCurrency))
+		if currencyDelta < 0.001 && !decayResult.NeedsReview {
 			continue
 		}
 
-		oldTier := domain.ComputeTier(float64(decayResult.OldConfidence))
-		newTier := domain.ComputeTier(float64(decayResult.NewConfidence))
-		if oldTier != newTier {
-			result.TierTransitions = append(result.TierTransitions, domain.TierTransition{
-				MemoryID:   mem.ID,
-				FromTier:   oldTier,
-				ToTier:     newTier,
-				Reason:     "decay",
-				OccurredAt: time.Now(),
-			})
-		}
-
-		if err := s.applyDecayWrite(ctx, mem, decayResult, decayResult.WasArchived); err != nil {
+		if err := s.applyDecayWrite(ctx, mem, decayResult, decayResult.NeedsReview); err != nil {
 			result.Errors++
 			continue
 		}
-		if decayResult.WasArchived {
+		if decayResult.NeedsReview {
 			result.Archived++
 		} else {
 			result.Decayed++

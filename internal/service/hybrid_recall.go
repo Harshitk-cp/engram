@@ -48,6 +48,20 @@ const (
 	traversalStrengthBoost = 0.03
 )
 
+// blendSalience folds the evidence (confidence) and currency (freshness) axes
+// into a base relevance score
+func blendSalience(base float64, m domain.Memory) float64 {
+	evidence := float64(m.Confidence)
+	if evidence <= 0 {
+		evidence = 1.0
+	}
+	currency := float64(m.Currency)
+	if currency <= 0 {
+		currency = 1.0
+	}
+	return base * evidence * currency
+}
+
 func (s *HybridRecallService) Recall(ctx context.Context, req domain.HybridRecallRequest) ([]domain.ScoredMemory, error) {
 	// Set defaults
 	if req.TopK <= 0 {
@@ -137,10 +151,14 @@ func (s *HybridRecallService) Recall(ctx context.Context, req domain.HybridRecal
 		}
 	}
 
-	// Step 3: Compute final scores and rank
+	// Step 3: Compute final scores and rank. Salience folds the evidence and
+	// currency axes into the base vector+graph relevance, so a stale
+	// (low-currency) or weakly-evidenced belief ranks below a fresh, strongly-
+	// evidenced one at equal similarity.
 	results := make([]domain.ScoredMemory, 0, len(scoredResults))
 	for _, sm := range scoredResults {
-		sm.FinalScore = float32(float64(sm.VectorScore)*req.VectorWeight + float64(sm.GraphScore)*req.GraphWeight)
+		base := float64(sm.VectorScore)*req.VectorWeight + float64(sm.GraphScore)*req.GraphWeight
+		sm.FinalScore = float32(blendSalience(base, sm.Memory))
 		results = append(results, *sm)
 	}
 

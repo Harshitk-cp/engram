@@ -280,7 +280,7 @@ func (s *EntityStore) GetMemoriesForEntity(ctx context.Context, entityID uuid.UU
 
 	rows, err := s.db.Query(ctx,
 		`SELECT m.id, m.agent_id, m.tenant_id, m.type, m.content, m.embedding_provider, m.embedding_model,
-		        m.source, m.provenance, m.confidence, m.metadata, m.expires_at, m.last_verified_at,
+		        m.source, m.provenance, m.confidence, m.currency, m.metadata, m.expires_at, m.last_verified_at,
 		        m.reinforcement_count, m.decay_rate, m.last_accessed_at, m.access_count, m.created_at, m.updated_at
 		 FROM memories m
 		 INNER JOIN entity_mentions em ON em.memory_id = m.id
@@ -298,7 +298,7 @@ func (s *EntityStore) GetMemoriesForEntity(ctx context.Context, entityID uuid.UU
 	for rows.Next() {
 		var m domain.Memory
 		if err := rows.Scan(&m.ID, &m.AgentID, &m.TenantID, &m.Type, &m.Content, &m.EmbeddingProvider,
-			&m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Metadata, &m.ExpiresAt,
+			&m.EmbeddingModel, &m.Source, &m.Provenance, &m.Confidence, &m.Currency, &m.Metadata, &m.ExpiresAt,
 			&m.LastVerifiedAt, &m.ReinforcementCount, &m.DecayRate, &m.LastAccessedAt, &m.AccessCount,
 			&m.CreatedAt, &m.UpdatedAt); err != nil {
 			return nil, err

@@ -17,6 +17,7 @@ type mockMemoryStoreForConsolidation struct {
 	memories []domain.Memory
 	agentIDs []uuid.UUID
 	archived []uuid.UUID
+	flagged  []uuid.UUID
 	updated  map[uuid.UUID]float32
 }
 
@@ -108,6 +109,10 @@ func (m *mockMemoryStoreForConsolidation) ApplyConfidenceDelta(ctx context.Conte
 	return nil
 }
 
+func (m *mockMemoryStoreForConsolidation) ApplyCurrencyDelta(ctx context.Context, id uuid.UUID, delta float32) error {
+	return nil
+}
+
 func (m *mockMemoryStoreForConsolidation) ListDistinctAgentIDs(ctx context.Context) ([]uuid.UUID, error) {
 	return m.agentIDs, nil
 }
@@ -160,6 +165,9 @@ func (m *mockMemoryStoreForConsolidation) GetTierCounts(ctx context.Context, age
 }
 
 func (m *mockMemoryStoreForConsolidation) SetNeedsReview(ctx context.Context, id uuid.UUID, needsReview bool) error {
+	if needsReview {
+		m.flagged = append(m.flagged, id)
+	}
 	return nil
 }
 
@@ -614,7 +622,9 @@ func TestConsolidationService_ApplyForgetting(t *testing.T) {
 	memStore := newMockMemoryStoreForConsolidation()
 	memStore.agentIDs = []uuid.UUID{agentID}
 
-	// Add a memory that should be archived (low confidence + old)
+	// Add a stale memory (low currency + old) that forgetting should flag for
+	// re-verification. Post issue #7 it is annotated, not silently archived, so it
+	// stays retrievable.
 	memID := uuid.New()
 	memStore.memories = []domain.Memory{
 		{
@@ -623,6 +633,7 @@ func TestConsolidationService_ApplyForgetting(t *testing.T) {
 			TenantID:       tenantID,
 			Content:        "old memory",
 			Confidence:     0.15,
+			Currency:       0.12,
 			DecayRate:      0.1,
 			LastAccessedAt: &oldTime,
 		},
@@ -655,19 +666,25 @@ func TestConsolidationService_ApplyForgetting(t *testing.T) {
 	}
 
 	if result.MemoriesArchived != 1 {
-		t.Errorf("expected 1 memory archived, got %d", result.MemoriesArchived)
+		t.Errorf("expected 1 memory flagged by forgetting, got %d", result.MemoriesArchived)
 	}
 
-	// Verify memory was archived
+	// Post issue #7, forgetting flags a stale memory for re-verification instead of
+	// archiving it — it must stay retrievable.
 	found := false
-	for _, id := range memStore.archived {
+	for _, id := range memStore.flagged {
 		if id == memID {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Error("memory should have been archived")
+		t.Error("stale memory should have been flagged for review")
+	}
+	for _, id := range memStore.archived {
+		if id == memID {
+			t.Error("forgetting must not hard-archive a stale-but-valid memory")
+		}
 	}
 }
 

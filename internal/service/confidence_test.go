@@ -126,6 +126,14 @@ func (m *mockMemoryStoreForConfidence) ApplyConfidenceDelta(ctx context.Context,
 	return nil
 }
 
+func (m *mockMemoryStoreForConfidence) ApplyCurrencyDelta(ctx context.Context, id uuid.UUID, delta float32) error {
+	mem := m.memories[id]
+	if mem != nil {
+		mem.Currency = clampCurrency(mem.Currency + delta)
+	}
+	return nil
+}
+
 func (m *mockMemoryStoreForConfidence) ListDistinctAgentIDs(ctx context.Context) ([]uuid.UUID, error) {
 	return nil, nil
 }

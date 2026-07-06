@@ -51,6 +51,7 @@ type MemoryResult struct {
 	Content          string  `json:"content"`
 	Type             string  `json:"type"`
 	Confidence       float64 `json:"confidence"`
+	Currency         float64 `json:"currency"`
 	Tier             string  `json:"tier"`
 	TierReason       string  `json:"tier_reason"`
 	Reinforced       bool    `json:"reinforced"`
@@ -64,6 +65,8 @@ type RecallMemory struct {
 	Content    string  `json:"content"`
 	Type       string  `json:"type"`
 	Confidence float64 `json:"confidence"`
+	Currency   float64 `json:"currency"`
+	Stale      bool    `json:"stale"`
 	Score      float64 `json:"score"`
 	Source     string  `json:"source"`
 }

@@ -382,7 +382,11 @@ func (h *MemoryHandler) RejectQuarantine(w http.ResponseWriter, r *http.Request)
 
 type memoryWithDecayStatus struct {
 	domain.MemoryWithScore
-	DecayStatus    string                  `json:"decay_status"`
+	DecayStatus string `json:"decay_status"`
+	// Stale marks a still-valid belief whose currency (freshness) has fallen below
+	// the staleness threshold: it remains retrievable but should be
+	// re-verified. Independent of DecayStatus, which reflects the evidence axis.
+	Stale          bool                    `json:"stale"`
 	Tier           domain.MemoryTier       `json:"tier"`
 	TierReason     string                  `json:"tier_reason"`
 	ScoreBreakdown *service.ScoreBreakdown `json:"score_breakdown,omitempty"`
@@ -555,6 +559,7 @@ func (h *MemoryHandler) Recall(w http.ResponseWriter, r *http.Request) {
 				Score:  sm.FinalScore,
 			},
 			DecayStatus: calculateDecayStatus(sm.Confidence),
+			Stale:       sm.IsStale(),
 			Tier:        tier,
 			TierReason:  domain.TierReason(float64(sm.Confidence)),
 			VectorScore: sm.VectorScore,

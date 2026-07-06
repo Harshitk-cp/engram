@@ -395,8 +395,12 @@ func formatMemories(memories []RecallMemory) string {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Found %d memories:\n\n", len(memories)))
 	for i, m := range memories {
-		sb.WriteString(fmt.Sprintf("%d. [%s] %s\n   ID: %s | Confidence: %.2f | Score: %.3f\n\n",
-			i+1, m.Type, m.Content, m.ID, m.Confidence, m.Score))
+		staleNote := ""
+		if m.Stale {
+			staleNote = " | STALE — re-verify"
+		}
+		sb.WriteString(fmt.Sprintf("%d. [%s] %s\n   ID: %s | Confidence: %.2f | Currency: %.2f | Score: %.3f%s\n\n",
+			i+1, m.Type, m.Content, m.ID, m.Confidence, m.Currency, m.Score, staleNote))
 	}
 	return strings.TrimRight(sb.String(), "\n")
 }

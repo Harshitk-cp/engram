@@ -14,18 +14,26 @@ import (
 type decayMockStore struct {
 	mockMemoryStore
 	archived map[uuid.UUID]bool
+	flagged  map[uuid.UUID]bool
 }
 
 func newDecayMockStore() *decayMockStore {
 	return &decayMockStore{
 		mockMemoryStore: mockMemoryStore{memories: make(map[uuid.UUID]*domain.Memory)},
 		archived:        make(map[uuid.UUID]bool),
+		flagged:         make(map[uuid.UUID]bool),
 	}
 }
 
 func (m *decayMockStore) Archive(ctx context.Context, id uuid.UUID) error {
 	m.archived[id] = true
 	delete(m.memories, id)
+	return nil
+}
+
+// SetNeedsReview records the annotation path decay now uses instead of archiving.
+func (m *decayMockStore) SetNeedsReview(ctx context.Context, id uuid.UUID, needsReview bool) error {
+	m.flagged[id] = needsReview
 	return nil
 }
 
@@ -39,6 +47,7 @@ func createTestMemory(agentID uuid.UUID, confidence float32, hoursAgo float64, r
 		Content:            "test memory",
 		Type:               memType,
 		Confidence:         confidence,
+		Currency:           confidence, // decay operates on currency; seed it to the test's input value
 		Embedding:          []float32{0.1, 0.2, 0.3, 0.4, 0.5},
 		LastAccessedAt:     &accessTime,
 		CreatedAt:          accessTime,
@@ -56,6 +65,7 @@ func createTestMemoryWithEmbedding(agentID uuid.UUID, confidence float32, hoursA
 		Content:        "test memory",
 		Type:           domain.MemoryTypeFact,
 		Confidence:     confidence,
+		Currency:       confidence, // decay operates on currency; seed it to the test's input value
 		Embedding:      embedding,
 		LastAccessedAt: &accessTime,
 		CreatedAt:      accessTime,
@@ -112,9 +122,9 @@ func TestDecay_DistanceToFloor(t *testing.T) {
 
 			result := svc.ApplyDecay(context.Background(), mem, nil)
 
-			if result.NewConfidence < tt.wantMinConf || result.NewConfidence > tt.wantMaxConf {
+			if result.NewCurrency < tt.wantMinConf || result.NewCurrency > tt.wantMaxConf {
 				t.Errorf("NewConfidence = %v, want between %v and %v",
-					result.NewConfidence, tt.wantMinConf, tt.wantMaxConf)
+					result.NewCurrency, tt.wantMinConf, tt.wantMaxConf)
 			}
 		})
 	}
@@ -138,14 +148,14 @@ func TestDecay_ReinforcementBonus(t *testing.T) {
 	resultHigh := svc.ApplyDecay(context.Background(), memHighReinforcement, nil)
 
 	// Higher reinforcement should result in higher final confidence
-	if resultNo.NewConfidence >= resultLow.NewConfidence {
+	if resultNo.NewCurrency >= resultLow.NewCurrency {
 		t.Errorf("Low reinforcement should decay slower than no reinforcement: no=%v, low=%v",
-			resultNo.NewConfidence, resultLow.NewConfidence)
+			resultNo.NewCurrency, resultLow.NewCurrency)
 	}
 
-	if resultLow.NewConfidence >= resultHigh.NewConfidence {
+	if resultLow.NewCurrency >= resultHigh.NewCurrency {
 		t.Errorf("High reinforcement should decay slower than low reinforcement: low=%v, high=%v",
-			resultLow.NewConfidence, resultHigh.NewConfidence)
+			resultLow.NewCurrency, resultHigh.NewCurrency)
 	}
 }
 
@@ -178,9 +188,9 @@ func TestDecay_Competition(t *testing.T) {
 	resultWithCompetitor := svc.ApplyDecay(context.Background(), memWithCompetitor, allMemories)
 
 	// Memory with competitor should decay faster (lower final confidence)
-	if resultWithCompetitor.NewConfidence >= resultNoCompetitors.NewConfidence {
+	if resultWithCompetitor.NewCurrency >= resultNoCompetitors.NewCurrency {
 		t.Errorf("Memory with competitor should decay faster: with=%v, without=%v",
-			resultWithCompetitor.NewConfidence, resultNoCompetitors.NewConfidence)
+			resultWithCompetitor.NewCurrency, resultNoCompetitors.NewCurrency)
 	}
 
 	if resultWithCompetitor.CompetitorCount != 1 {
@@ -270,22 +280,31 @@ func TestDecay_BatchDecay(t *testing.T) {
 		t.Errorf("Expected 4 processed, got %d", result.Processed)
 	}
 
-	// Should have some decayed and some archived
+	// Should have some currency-decayed and some flagged for review (the
+	// low-currency memory falls below the floor and is annotated, not archived).
 	if result.Decayed == 0 {
-		t.Error("Expected some memories to decay")
+		t.Error("Expected some memories to lose currency")
 	}
 
 	if result.Archived == 0 {
-		t.Error("Expected low confidence memory to be archived")
+		t.Error("Expected low-currency memory to be flagged for review")
 	}
 
-	// Verify the low confidence memory was actually archived
-	if len(store.archived) == 0 {
-		t.Error("Expected archived map to have entries")
+	// Decay flags stale memories for re-verification instead of archiving them, so
+	// they stay retrievable. Confirm the annotation path ran and nothing was hard-archived.
+	if len(store.flagged) == 0 {
+		t.Error("Expected a memory to be flagged for review")
+	}
+	if len(store.archived) != 0 {
+		t.Error("Decay must not hard-archive memories anymore")
 	}
 }
 
-func TestDecay_TierTransitions(t *testing.T) {
+// TestDecay_LeavesEvidenceUnchanged is the core regression for issue #7: decay
+// moves the currency (freshness) axis and never the confidence (evidence) axis,
+// so it produces no confidence-tier transitions and calibration stays invariant
+// to elapsed time.
+func TestDecay_LeavesEvidenceUnchanged(t *testing.T) {
 	logger := zap.NewNop()
 	store := newDecayMockStore()
 	svc := NewDecayService(store, nil, logger)
@@ -293,11 +312,10 @@ func TestDecay_TierTransitions(t *testing.T) {
 	agentID := uuid.New()
 	tenantID := uuid.New()
 
-	// Create a memory that starts just above the HOT threshold (0.86) and is
-	// unreinforced, then leave it un-accessed long enough that exp(-λ·t) drives
-	// it to the floor — well below 0.85 — so the HOT→(lower tier) transition is
-	// deterministic rather than a coin flip we'd otherwise have to t.Skip on.
+	// A high-confidence memory left un-accessed long enough for heavy decay.
 	mem := createTestMemory(agentID, 0.86, 100000, 0, domain.MemoryTypeFact)
+	origConf := mem.Confidence
+	origCurrency := mem.Currency
 	mem.TenantID = tenantID
 	store.memories[mem.ID] = mem
 
@@ -306,13 +324,51 @@ func TestDecay_TierTransitions(t *testing.T) {
 		t.Fatalf("BatchDecay failed: %v", err)
 	}
 
-	if len(result.TierTransitions) == 0 {
-		t.Fatalf("expected a tier transition after heavy decay, got none (new confidence did not cross a tier boundary)")
+	got := store.memories[mem.ID]
+	if got == nil {
+		t.Fatal("memory was removed by decay; it should stay retrievable")
 	}
+	if got.Confidence != origConf {
+		t.Errorf("decay changed confidence %v -> %v; evidence must be invariant to elapsed time", origConf, got.Confidence)
+	}
+	if got.Currency >= origCurrency {
+		t.Errorf("decay did not reduce currency (%v -> %v)", origCurrency, got.Currency)
+	}
+	if len(result.TierTransitions) != 0 {
+		t.Errorf("decay should no longer produce confidence-tier transitions, got %d", len(result.TierTransitions))
+	}
+}
 
-	transition := result.TierTransitions[0]
-	if transition.FromTier != domain.TierHot {
-		t.Errorf("Expected FromTier to be HOT, got %v", transition.FromTier)
+// TestDecay_CalibrationInvariance is the acceptance test for issue #7 criterion #1:
+// with no new evidence, repeated decay passes must leave confidence (the
+// calibration signal) exactly unchanged — only currency moves. This is what keeps
+// the calibration sample's predicted value free of any elapsed-time term.
+func TestDecay_CalibrationInvariance(t *testing.T) {
+	logger := zap.NewNop()
+	store := newDecayMockStore()
+	svc := NewDecayService(store, nil, logger)
+
+	agentID := uuid.New()
+	tenantID := uuid.New()
+
+	mem := createTestMemory(agentID, 0.9, 500, 0, domain.MemoryTypeFact)
+	mem.TenantID = tenantID
+	store.memories[mem.ID] = mem
+
+	for i := 0; i < 5; i++ {
+		if _, err := svc.BatchDecay(context.Background(), agentID); err != nil {
+			t.Fatalf("BatchDecay pass %d failed: %v", i, err)
+		}
+		got := store.memories[mem.ID]
+		if got == nil {
+			t.Fatal("memory disappeared during decay; it must stay retrievable")
+		}
+		if got.Confidence != 0.9 {
+			t.Fatalf("pass %d: confidence moved to %v; the calibration signal must be invariant to elapsed time", i, got.Confidence)
+		}
+	}
+	if store.memories[mem.ID].Currency >= 0.9 {
+		t.Errorf("currency should have decayed below its initial 0.9, got %v", store.memories[mem.ID].Currency)
 	}
 }
 
@@ -338,8 +394,8 @@ func TestDecay_NeverExceedsOriginal(t *testing.T) {
 		mem := createTestMemory(agentID, tt.confidence, tt.hoursAgo, 10, domain.MemoryTypeFact)
 		result := svc.ApplyDecay(context.Background(), mem, nil)
 
-		if result.NewConfidence > tt.confidence {
-			t.Errorf("Decay increased confidence from %v to %v", tt.confidence, result.NewConfidence)
+		if result.NewCurrency > tt.confidence {
+			t.Errorf("Decay increased confidence from %v to %v", tt.confidence, result.NewCurrency)
 		}
 	}
 }
@@ -355,8 +411,8 @@ func TestDecay_FloorRespected(t *testing.T) {
 	mem := createTestMemory(agentID, 0.3, 10000, 0, domain.MemoryTypeFact)
 	result := svc.ApplyDecay(context.Background(), mem, nil)
 
-	if result.NewConfidence < float32(svc.Floor) {
-		t.Errorf("Confidence %v went below floor %v", result.NewConfidence, svc.Floor)
+	if result.NewCurrency < float32(svc.Floor) {
+		t.Errorf("Confidence %v went below floor %v", result.NewCurrency, svc.Floor)
 	}
 }
 

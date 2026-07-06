@@ -1,7 +1,6 @@
 package service
 
 import (
-	"math"
 	"sort"
 	"time"
 
@@ -19,12 +18,20 @@ type RecallScorer struct {
 	TypeWeights     map[domain.MemoryType]float64
 }
 
+// ScoreBreakdown decomposes salience — the retrieval ranking score — into its
+// independent axes: Evidence (how strongly a belief is supported) and
+// Currency (how fresh it is). Salience = similarity x evidence x currency x type.
+// The legacy Confidence / Freshness / FinalScore fields are retained as aliases
+// so existing API/SDK consumers keep working.
 type ScoreBreakdown struct {
 	Similarity float64 `json:"similarity"`
-	Confidence float64 `json:"confidence"`
-	Freshness  float64 `json:"freshness"`
+	Evidence   float64 `json:"evidence"`
+	Confidence float64 `json:"confidence"` // alias of Evidence (compat)
+	Currency   float64 `json:"currency"`
+	Freshness  float64 `json:"freshness"` // alias of Currency (compat)
 	TypeWeight float64 `json:"type_weight,omitempty"`
-	FinalScore float64 `json:"final_score"`
+	Salience   float64 `json:"salience"`
+	FinalScore float64 `json:"final_score"` // alias of Salience (compat)
 }
 
 type ScoredMemory struct {
@@ -41,13 +48,15 @@ func NewRecallScorer() *RecallScorer {
 
 func (s *RecallScorer) Score(mem domain.MemoryWithScore, now time.Time) ScoredMemory {
 	similarity := float64(mem.Score)
-	confidence := float64(mem.Confidence)
+	evidence := float64(mem.Confidence)
 
-	ageHours := now.Sub(mem.UpdatedAt).Hours()
-	if ageHours < 0 {
-		ageHours = 0
+	// Currency is the stored freshness axis (moved by decay, reset on
+	// verification). Rows loaded without it — or legacy rows — default to fully
+	// current so they are never unduly penalised.
+	currency := float64(mem.Currency)
+	if currency <= 0 {
+		currency = 1.0
 	}
-	freshness := math.Exp(-s.FreshnessDecay * ageHours)
 
 	typeWeight := 1.0
 	if s.TypeWeights != nil {
@@ -56,19 +65,22 @@ func (s *RecallScorer) Score(mem domain.MemoryWithScore, now time.Time) ScoredMe
 		}
 	}
 
-	finalScore := similarity * confidence * freshness * typeWeight
+	salience := similarity * evidence * currency * typeWeight
 
 	return ScoredMemory{
 		MemoryWithScore: domain.MemoryWithScore{
 			Memory: mem.Memory,
-			Score:  float32(finalScore),
+			Score:  float32(salience),
 		},
 		Breakdown: &ScoreBreakdown{
 			Similarity: similarity,
-			Confidence: confidence,
-			Freshness:  freshness,
+			Evidence:   evidence,
+			Confidence: evidence,
+			Currency:   currency,
+			Freshness:  currency,
 			TypeWeight: typeWeight,
-			FinalScore: finalScore,
+			Salience:   salience,
+			FinalScore: salience,
 		},
 	}
 }
