@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import { useAuth } from "./auth";
 import { Loading } from "./components/ui";
 import Login from "./pages/Login";
@@ -28,8 +28,12 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 
 function PublicOnly({ children }: { children: React.ReactNode }) {
   const { me, loading } = useAuth();
+  const [params] = useSearchParams();
   if (loading) return <Loading />;
-  if (me) return <Navigate to="/agents" replace />;
+  if (me) {
+    const plan = params.get("plan");
+    return <Navigate to={plan ? `/billing?plan=${encodeURIComponent(plan)}` : "/agents"} replace />;
+  }
   return <>{children}</>;
 }
 

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Api, BillingState, PlanOption } from "../api";
 import { Layout } from "../components/Layout";
 import { useAsync } from "../hooks";
@@ -71,18 +72,33 @@ function UsageBar({ label, used, limit }: { label: string; used: number; limit: 
   );
 }
 
+type PlanAction = "subscribe" | "upgrade" | "downgrade";
+
 function PlanCard({
   option,
   current,
-  onUpgrade,
+  currentPrice,
+  onSelect,
   busy,
 }: {
   option: PlanOption;
   current: boolean;
-  onUpgrade: (plan: string) => void;
+  currentPrice: number;
+  onSelect: (plan: string, action: PlanAction) => void;
   busy: boolean;
 }) {
   const { plan, limits, purchasable } = option;
+  const action: PlanAction =
+    currentPrice === 0 ? "subscribe" : limits.price_usd > currentPrice ? "upgrade" : "downgrade";
+  const label = current
+    ? "Current plan"
+    : !purchasable
+      ? "Unavailable"
+      : action === "subscribe"
+        ? "Subscribe"
+        : action === "upgrade"
+          ? "Upgrade"
+          : "Downgrade";
   return (
     <div className="card" style={{ flex: 1, minWidth: 200, borderColor: current ? "var(--accent)" : undefined }}>
       <div className="row" style={{ justifyContent: "space-between" }}>
@@ -100,10 +116,10 @@ function PlanCard({
       <button
         className="btn"
         disabled={current || busy || !purchasable}
-        onClick={() => onUpgrade(plan)}
+        onClick={() => onSelect(plan, action)}
         style={{ width: "100%" }}
       >
-        {current ? "Current plan" : purchasable ? "Upgrade" : "Unavailable"}
+        {label}
       </button>
     </div>
   );
@@ -112,6 +128,7 @@ function PlanCard({
 function BillingInner({ data, reload }: { data: BillingState; reload: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // onUpgrade creates a Razorpay subscription server-side, then opens the Checkout
   // modal. On a successful payment the signature is verified server-side and the
@@ -156,6 +173,24 @@ function BillingInner({ data, reload }: { data: BillingState; reload: () => void
     }
   };
 
+  // Deep-link support
+  const [searchParams, setSearchParams] = useSearchParams();
+  const autoTriggered = useRef(false);
+  useEffect(() => {
+    if (autoTriggered.current) return;
+    const wanted = searchParams.get("plan");
+    if (!wanted) return;
+    autoTriggered.current = true;
+    const next = new URLSearchParams(searchParams);
+    next.delete("plan");
+    setSearchParams(next, { replace: true });
+    if (!data.billing_enabled) return;
+    const opt = data.plans.find((p) => p.plan === wanted);
+    if (opt && opt.purchasable && data.plan === "free") {
+      onUpgrade(wanted);
+    }
+  }, [searchParams]);
+
   const onCancel = async () => {
     if (
       !window.confirm(
@@ -173,6 +208,40 @@ function BillingInner({ data, reload }: { data: BillingState; reload: () => void
     } finally {
       setBusy(false);
     }
+  };
+
+  // onChangePlan switches plans on the existing subscription in place (no new modal).
+  // Downgrades are scheduled for the end of the billing cycle; upgrades apply now.
+  const onChangePlan = async (plan: string, action: "upgrade" | "downgrade") => {
+    const label = PLAN_LABELS[plan] ?? plan;
+    const msg =
+      action === "downgrade"
+        ? `Downgrade to ${label}? You'll keep your current plan until the end of this billing cycle, then move to ${label}. You won't be charged now.`
+        : `Upgrade to ${label}? This takes effect immediately.`;
+    if (!window.confirm(msg)) return;
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const res = await Api.changePlan(plan);
+      setNotice(
+        res.scheduled
+          ? `Scheduled: you'll move to ${label} at the end of your current billing cycle.`
+          : `You're now on the ${label} plan.`,
+      );
+      reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // onSelect routes a plan card's button: a first-time subscribe (from Free) opens the
+  // Checkout modal; up/downgrades on an existing subscription go through changePlan.
+  const onSelect = (plan: string, action: PlanAction) => {
+    if (action === "subscribe") onUpgrade(plan);
+    else onChangePlan(plan, action);
   };
 
   return (
@@ -213,6 +282,11 @@ function BillingInner({ data, reload }: { data: BillingState; reload: () => void
       </div>
 
       {err && <div className="error-box" style={{ marginBottom: 16 }}>{err}</div>}
+      {notice && (
+        <div className="card" style={{ marginBottom: 16, borderColor: "var(--success)", color: "var(--success)" }}>
+          {notice}
+        </div>
+      )}
 
       {data.billing_enabled && (
         <>
@@ -223,8 +297,9 @@ function BillingInner({ data, reload }: { data: BillingState; reload: () => void
                 key={p.plan}
                 option={p}
                 current={p.plan === data.plan}
+                currentPrice={data.limits.price_usd}
                 busy={busy}
-                onUpgrade={onUpgrade}
+                onSelect={onSelect}
               />
             ))}
           </div>

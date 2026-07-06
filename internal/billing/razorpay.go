@@ -28,6 +28,10 @@ var ErrNotConfigured = errors.New("billing not configured")
 // ErrNoPlan is returned when the requested plan has no configured Razorpay plan id.
 var ErrNoPlan = errors.New("no plan configured for tier")
 
+// ErrPlanChangeUnsupported is returned when Razorpay refuses an in-place plan change
+// because the subscription's payment method (UPI/eMandate) can't be updated.
+var ErrPlanChangeUnsupported = errors.New("plan change not supported for this payment method")
+
 const defaultBaseURL = "https://api.razorpay.com"
 
 // subscriptionTotalCount is the number of billing cycles a self-serve subscription
@@ -104,10 +108,44 @@ func (c *Client) CreateSubscription(ctx context.Context, p SubscribeParams) (str
 	var out struct {
 		ID string `json:"id"`
 	}
-	if err := c.post(ctx, "/v1/subscriptions", form, &out); err != nil {
+	if err := c.do(ctx, http.MethodPost, "/v1/subscriptions", form, &out); err != nil {
 		return "", err
 	}
 	return out.ID, nil
+}
+
+// UpdateSubscriptionPlan changes the plan on an existing subscription in place.
+// When atCycleEnd is true the change applies at the end of the current billing cycle
+// (downgrades — the org keeps what it already paid for); otherwise it applies
+// immediately (upgrades). Razorpay only permits this for card mandates; UPI/eMandate
+// subscriptions return ErrPlanChangeUnsupported.
+func (c *Client) UpdateSubscriptionPlan(ctx context.Context, subscriptionID string, plan domain.Plan, atCycleEnd bool) error {
+	if !c.Enabled() {
+		return ErrNotConfigured
+	}
+	if subscriptionID == "" {
+		return errors.New("no razorpay subscription to update")
+	}
+	planID, ok := c.planIDs[string(plan)]
+	if !ok {
+		return ErrNoPlan
+	}
+	form := url.Values{}
+	form.Set("plan_id", planID)
+	if atCycleEnd {
+		form.Set("schedule_change_at", "cycle_end")
+	} else {
+		form.Set("schedule_change_at", "now")
+	}
+	form.Set("customer_notify", "1")
+	if err := c.do(ctx, http.MethodPatch, "/v1/subscriptions/"+url.PathEscape(subscriptionID), form, nil); err != nil {
+		e := strings.ToLower(err.Error())
+		if strings.Contains(e, "payment mode is upi") || strings.Contains(e, "emandate") || strings.Contains(e, "not in authenticated or active") {
+			return ErrPlanChangeUnsupported
+		}
+		return err
+	}
+	return nil
 }
 
 // CancelSubscription cancels a Razorpay subscription. When atCycleEnd is true the
@@ -127,11 +165,11 @@ func (c *Client) CancelSubscription(ctx context.Context, subscriptionID string, 
 	} else {
 		form.Set("cancel_at_cycle_end", "0")
 	}
-	return c.post(ctx, "/v1/subscriptions/"+url.PathEscape(subscriptionID)+"/cancel", form, nil)
+	return c.do(ctx, http.MethodPost, "/v1/subscriptions/"+url.PathEscape(subscriptionID)+"/cancel", form, nil)
 }
 
-func (c *Client) post(ctx context.Context, path string, form url.Values, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, strings.NewReader(form.Encode()))
+func (c *Client) do(ctx context.Context, method, path string, form url.Values, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, strings.NewReader(form.Encode()))
 	if err != nil {
 		return err
 	}
@@ -198,13 +236,16 @@ type Event struct {
 }
 
 // VerifyAndParse checks the X-Razorpay-Signature header against the configured
-// webhook secret, then decodes the event. When no webhook secret is configured the
-// signature check is skipped (test/dev convenience), but the payload is still parsed.
+// webhook secret, then decodes the event. It fails closed: without a configured
+// webhook secret the event cannot be authenticated, so it is rejected rather than
+// processed — otherwise anyone could POST forged subscription events (the webhook
+// route is public) to grant themselves a paid plan or cancel a victim's.
 func (c *Client) VerifyAndParse(payload []byte, sigHeader string) (*Event, error) {
-	if c.webhookSecret != "" {
-		if err := verifyWebhookSignature(payload, sigHeader, c.webhookSecret); err != nil {
-			return nil, err
-		}
+	if c.webhookSecret == "" {
+		return nil, errors.New("webhook secret not configured")
+	}
+	if err := verifyWebhookSignature(payload, sigHeader, c.webhookSecret); err != nil {
+		return nil, err
 	}
 	return parseEvent(payload)
 }

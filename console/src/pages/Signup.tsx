@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth";
 import { Logo } from "../components/Logo";
 
 export default function Signup() {
   const { config, register } = useAuth();
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const plan = params.get("plan");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -18,7 +20,7 @@ export default function Signup() {
     setError(null);
     try {
       await register(email.trim(), password, name.trim());
-      nav("/agents", { replace: true });
+      nav(plan ? `/billing?plan=${encodeURIComponent(plan)}` : "/agents", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign up failed");
     } finally {
@@ -62,7 +64,7 @@ export default function Signup() {
         </form>
 
         <div className="auth-foot">
-          Already have an account? <Link to="/login">Sign in</Link>
+          Already have an account? <Link to={plan ? `/login?plan=${encodeURIComponent(plan)}` : "/login"}>Sign in</Link>
         </div>
       </div>
     </div>

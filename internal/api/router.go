@@ -174,6 +174,9 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 	billingEnabled := config.BillingEnabled()
 	if billingEnabled {
 		logger.Info("billing enabled (Razorpay configured) — quotas enforced")
+		if config.RazorpayWebhookSecret() == "" {
+			logger.Error("RAZORPAY_WEBHOOK_SECRET is not set — the billing webhook will reject every event (fail-closed) and subscription changes won't reconcile; set it to the secret configured on the Razorpay dashboard webhook")
+		}
 	}
 
 	// Control plane (console auth): users, social identities, orgs, sessions.
@@ -233,7 +236,11 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 	metricsCollector := mw.NewMetricsCollector(&app.requestCount, &app.errorCount)
 
 	// Global middleware (order matters)
-	r.Use(mw.RequestID) // Generate/extract request ID first
+	r.Use(mw.RequestID)        // Generate/extract request ID first
+	r.Use(mw.SecurityHeaders)  // Clickjacking/MIME/CSP hardening on every response
+	if origins := config.CORSAllowedOrigins(); len(origins) == 1 && origins[0] == "*" {
+		logger.Warn("CORS_ALLOWED_ORIGINS is '*' — any website can call the API; set an explicit origin allowlist in production")
+	}
 	r.Use(mw.CORS(config.CORSAllowedOrigins()))
 	if config.TrustProxyHeaders() {
 		r.Use(middleware.RealIP)
@@ -327,6 +334,7 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 			r.Use(mw.RequireScope("admin"))
 			r.Get("/", billingHandler.Get)
 			r.Post("/checkout", billingHandler.Checkout)
+			r.Post("/change-plan", billingHandler.ChangePlan)
 			r.Post("/verify", billingHandler.Verify)
 			r.Post("/cancel", billingHandler.Cancel)
 		})

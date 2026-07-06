@@ -129,6 +129,79 @@ func (h *BillingHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, checkoutResponse{SubscriptionID: subID, KeyID: h.rzp.KeyID()})
 }
 
+type changePlanRequest struct {
+	Plan string `json:"plan"`
+}
+
+type changePlanResponse struct {
+	Plan      domain.Plan `json:"plan"`
+	Scheduled bool        `json:"scheduled"` // true = takes effect at cycle end (downgrade)
+}
+
+// ChangePlan switches an already-subscribed org between self-serve plans by updating
+// its existing Razorpay subscription in place — no new Checkout modal. Downgrades are
+// scheduled for the end of the current billing cycle (the org keeps what it paid for);
+// upgrades apply immediately. The subscription.* webhook remains the source of truth.
+// Only card mandates can be updated; UPI/eMandate subscriptions return 409.
+func (h *BillingHandler) ChangePlan(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromContext(r.Context())
+	if tenant == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if !h.rzp.Enabled() {
+		writeError(w, http.StatusServiceUnavailable, "billing not configured")
+		return
+	}
+	var req changePlanRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	target := domain.Plan(req.Plan)
+	if !target.SelfServe() {
+		writeError(w, http.StatusBadRequest, "plan is not self-serve")
+		return
+	}
+	b, err := h.store.GetBilling(r.Context(), tenant.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load billing")
+		return
+	}
+	if b.RazorpaySubscriptionID == "" {
+		writeError(w, http.StatusBadRequest, "no active subscription to change — subscribe first")
+		return
+	}
+	if target == b.Plan {
+		writeError(w, http.StatusBadRequest, "already on this plan")
+		return
+	}
+	// A downgrade (cheaper target) takes effect at the end of the current cycle so the
+	// org keeps the access it already paid for; an upgrade applies immediately.
+	downgrade := domain.LimitsFor(target).PriceUSD < domain.LimitsFor(b.Plan).PriceUSD
+	if err := h.rzp.UpdateSubscriptionPlan(r.Context(), b.RazorpaySubscriptionID, target, downgrade); err != nil {
+		switch err {
+		case billing.ErrNoPlan:
+			writeError(w, http.StatusBadRequest, "plan not available for purchase")
+		case billing.ErrPlanChangeUnsupported:
+			writeError(w, http.StatusConflict, "This subscription's payment method (e.g. UPI) can't be changed in place. Cancel it, then subscribe to the new plan.")
+		default:
+			h.logger.Error("razorpay update subscription failed", zap.Error(err))
+			writeError(w, http.StatusBadGateway, "failed to change plan")
+		}
+		return
+	}
+	// Upgrades take effect now — reflect optimistically so the console updates immediately;
+	// the webhook reconciles authoritatively. Downgrades are left unchanged until the
+	// scheduled cycle-end change arrives via subscription.charged/updated.
+	if !downgrade {
+		if err := h.store.SetSubscription(r.Context(), tenant.ID, target, "active", b.RazorpaySubscriptionID); err != nil {
+			h.logger.Error("apply upgraded plan failed", zap.Error(err))
+		}
+	}
+	writeJSON(w, http.StatusOK, changePlanResponse{Plan: target, Scheduled: downgrade})
+}
+
 type verifyRequest struct {
 	PaymentID      string `json:"razorpay_payment_id"`
 	SubscriptionID string `json:"razorpay_subscription_id"`

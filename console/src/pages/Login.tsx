@@ -15,6 +15,7 @@ export default function Login() {
   const { config, login } = useAuth();
   const nav = useNavigate();
   const [params] = useSearchParams();
+  const plan = params.get("plan");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,7 +29,7 @@ export default function Login() {
     setError(null);
     try {
       await login(email.trim(), password);
-      nav("/agents", { replace: true });
+      nav(plan ? `/billing?plan=${encodeURIComponent(plan)}` : "/agents", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign in failed");
     } finally {
@@ -74,7 +75,7 @@ export default function Login() {
         </form>
 
         <div className="auth-foot">
-          No account? <Link to="/signup">Create one</Link>
+          No account? <Link to={plan ? `/signup?plan=${encodeURIComponent(plan)}` : "/signup"}>Create one</Link>
         </div>
       </div>
     </div>
