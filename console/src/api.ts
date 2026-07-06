@@ -226,6 +226,13 @@ export const Api = {
       method: "POST",
       body: JSON.stringify({ plan }),
     }),
+  // Changes the plan on the existing subscription in place (no new modal). Downgrades
+  // are scheduled for cycle end; upgrades apply immediately. `scheduled` reflects that.
+  changePlan: (plan: string) =>
+    req<{ plan: string; scheduled: boolean }>("/v1/billing/change-plan", {
+      method: "POST",
+      body: JSON.stringify({ plan }),
+    }),
   // Confirms the payment signature returned by the Checkout modal's success handler.
   verifyPayment: (p: {
     razorpay_payment_id: string;
