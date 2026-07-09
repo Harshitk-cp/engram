@@ -11,18 +11,20 @@ import (
 type MutationType string
 
 const (
-	MutationFeedback     	  MutationType = "feedback"
-	MutationOutcome       	  MutationType = "outcome"
-	MutationDecay         	  MutationType = "decay"
-	MutationReinforcement 	  MutationType = "reinforcement"
-	MutationContradiction 	  MutationType = "contradiction"
-	MutationDeletion      	  MutationType = "deletion"
-	MutationArchive       	  MutationType = "archive"
-	MutationAdminOverride 	  MutationType = "admin_override"
-	MutationRedaction     	  MutationType = "redaction"
+	MutationFeedback          MutationType = "feedback"
+	MutationOutcome           MutationType = "outcome"
+	MutationDecay             MutationType = "decay"
+	MutationReinforcement     MutationType = "reinforcement"
+	MutationContradiction     MutationType = "contradiction"
+	MutationDeletion          MutationType = "deletion"
+	MutationArchive           MutationType = "archive"
+	MutationAdminOverride     MutationType = "admin_override"
+	MutationRedaction         MutationType = "redaction"
 	MutationQuarantine        MutationType = "quarantine"
 	MutationQuarantineRelease MutationType = "quarantine_release"
 	MutationQuarantineReject  MutationType = "quarantine_reject"
+	MutationReverify          MutationType = "reverify"
+	MutationReviewDismiss     MutationType = "review_dismiss"
 )
 
 type MutationSourceType string

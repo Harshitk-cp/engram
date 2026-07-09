@@ -123,6 +123,63 @@ func (s *AdminService) UpdateContent(ctx context.Context, memID, tenantID uuid.U
 	return mem, nil
 }
 
+// Reverify records a human confirming that a stale-flagged belief is still
+// current.
+func (s *AdminService) Reverify(ctx context.Context, memID, tenantID uuid.UUID, reason, actorType string, actorID uuid.UUID) (*domain.Memory, error) {
+	if reason == "" {
+		reason = "re-verified by reviewer — confirmed still current"
+	}
+	mem, err := s.memoryStore.GetByID(ctx, memID, tenantID)
+	if err != nil {
+		return nil, mapMemoryErr(err)
+	}
+
+	oldCurrency := mem.Currency
+	delta := float32(1.0) - oldCurrency
+	mut := adminMutation(mem, domain.MutationReverify, reason, actorType, actorID)
+	mut.Metadata = map[string]any{"old_currency": oldCurrency, "new_currency": float32(1.0)}
+
+	if err := s.uow.Do(ctx, func(st *store.TxStores) error {
+		if delta != 0 {
+			if err := st.Memory.ApplyCurrencyDelta(ctx, memID, delta); err != nil {
+				return err
+			}
+		}
+		if err := st.Memory.SetNeedsReview(ctx, memID, false); err != nil {
+			return err
+		}
+		return st.MutationLog.Create(ctx, mut)
+	}); err != nil {
+		return nil, err
+	}
+	mem.Currency = 1.0
+	return mem, nil
+}
+
+// DismissReview records a human dismissing a staleness flag without changing the
+// belief itself
+func (s *AdminService) DismissReview(ctx context.Context, memID, tenantID uuid.UUID, reason, actorType string, actorID uuid.UUID) (*domain.Memory, error) {
+	if reason == "" {
+		reason = "staleness flag dismissed by reviewer"
+	}
+	mem, err := s.memoryStore.GetByID(ctx, memID, tenantID)
+	if err != nil {
+		return nil, mapMemoryErr(err)
+	}
+
+	mut := adminMutation(mem, domain.MutationReviewDismiss, reason, actorType, actorID)
+
+	if err := s.uow.Do(ctx, func(st *store.TxStores) error {
+		if err := st.Memory.SetNeedsReview(ctx, memID, false); err != nil {
+			return err
+		}
+		return st.MutationLog.Create(ctx, mut)
+	}); err != nil {
+		return nil, err
+	}
+	return mem, nil
+}
+
 // RedactMemory replaces a memory's content with a tombstone and clears its
 // embedding (GDPR redaction). The audit row keeps the original content hash as
 // proof of what was redacted, without retaining the original text.

@@ -27,6 +27,11 @@ type updateMemoryRequest struct {
 	Reason     string   `json:"reason"`
 }
 
+type reviewActionRequest struct {
+	Action string `json:"action"` // "verify" | "dismiss"
+	Reason string `json:"reason,omitempty"`
+}
+
 // UpdateMemory handles PATCH /v1/memories/{id} — an audited admin correction of a
 // memory's confidence and/or content.
 func (h *AdminHandler) UpdateMemory(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +74,45 @@ func (h *AdminHandler) UpdateMemory(w http.ResponseWriter, r *http.Request) {
 			h.writeServiceErr(w, err)
 			return
 		}
+	}
+	writeJSON(w, http.StatusOK, mem)
+}
+
+// ReviewAction handles POST /v1/memories/{id}/review — a human review-queue
+// decision on a stale-flagged belief. action=verify resets freshness and clears
+// the flag; action=dismiss clears the flag only. Both are recorded on the audit
+// chain as their own mutation types.
+func (h *AdminHandler) ReviewAction(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromContext(r.Context())
+	auth := middleware.AuthFromContext(r.Context())
+	if tenant == nil || auth == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid memory id")
+		return
+	}
+	var req reviewActionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	var mem *domain.Memory
+	switch req.Action {
+	case "verify":
+		mem, err = h.svc.Reverify(r.Context(), id, tenant.ID, req.Reason, auth.ActorType(), auth.KeyID)
+	case "dismiss":
+		mem, err = h.svc.DismissReview(r.Context(), id, tenant.ID, req.Reason, auth.ActorType(), auth.KeyID)
+	default:
+		writeError(w, http.StatusBadRequest, "action must be 'verify' or 'dismiss'")
+		return
+	}
+	if err != nil {
+		h.writeServiceErr(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, mem)
 }

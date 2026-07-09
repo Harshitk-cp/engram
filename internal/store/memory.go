@@ -913,7 +913,7 @@ func (s *MemoryStore) GetRecentByType(ctx context.Context, agentID uuid.UUID, te
 		        embedding::text,
 		        1.0::float4 AS score
 		 FROM memories
-		 WHERE agent_id = $1 AND tenant_id = $2 AND type = $3 AND is_archived = FALSE
+		 WHERE agent_id = $1 AND tenant_id = $2 AND type = $3 AND is_archived = FALSE AND embedding IS NOT NULL
 		 ORDER BY created_at DESC
 		 LIMIT $4`,
 		agentID, tenantID, string(memType), limit,
@@ -1076,10 +1076,15 @@ func (s *MemoryStore) ListDistinctAgentIDs(ctx context.Context) ([]uuid.UUID, er
 // OOM the whole process. Agents above the cap are processed partially per tick.
 const decayBatchLimit = 10000
 
+// GetByAgentForDecay loads an agent's live memories for the decay/consolidation
+// workers. It excludes rows with a NULL embedding: crypto-shred/redaction destroys
+// the vector (sets embedding = NULL) while keeping the row for the audit trail, and
+// those rows can't be decayed or clustered anyway — including them would fail the
+// vector scan and break decay + schema formation for the whole agent.
 func (s *MemoryStore) GetByAgentForDecay(ctx context.Context, agentID uuid.UUID) ([]domain.Memory, error) {
 	rows, err := s.db.Query(ctx,
 		`SELECT id, agent_id, tenant_id, type, content, embedding, embedding_provider, embedding_model, source, provenance, confidence, currency, metadata, expires_at, last_verified_at, reinforcement_count, decay_rate, last_accessed_at, access_count, created_at, updated_at
-		 FROM memories WHERE agent_id = $1 AND is_archived = FALSE AND binding <> 'quarantine'
+		 FROM memories WHERE agent_id = $1 AND is_archived = FALSE AND binding <> 'quarantine' AND embedding IS NOT NULL
 		 ORDER BY last_accessed_at ASC NULLS FIRST
 		 LIMIT $2`,
 		agentID, decayBatchLimit,

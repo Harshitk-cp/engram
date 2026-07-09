@@ -370,6 +370,7 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 			r.Get("/{id}", memoryHandler.GetByID)
 			r.Delete("/{id}", memoryHandler.Delete)
 			r.With(mw.RequireScope("admin")).Patch("/{id}", adminHandler.UpdateMemory)
+			r.With(mw.RequireScope("admin")).Post("/{id}/review", adminHandler.ReviewAction)
 			r.Post("/{id}/restore", memoryHandler.Restore)
 			r.Get("/{id}/mutations", learningHandler.GetMutationHistory)
 		})

@@ -15,6 +15,7 @@ import Subjects from "./pages/Subjects";
 import Keys from "./pages/Keys";
 import Connect from "./pages/Connect";
 import Canon from "./pages/Canon";
+import Schemas from "./pages/Schemas";
 import Audit from "./pages/Audit";
 import Billing from "./pages/Billing";
 import Settings from "./pages/Settings";
@@ -49,6 +50,7 @@ export default function App() {
       <Route path="/agents/:agentId" element={protect(<AgentDashboard />)} />
       <Route path="/agents/:agentId/memories" element={protect(<Memories />)} />
       <Route path="/agents/:agentId/review" element={protect(<ReviewQueue />)} />
+      <Route path="/agents/:agentId/schemas" element={protect(<Schemas />)} />
       <Route path="/agents/:agentId/contradictions" element={protect(<Contradictions />)} />
       <Route path="/agents/:agentId/quarantine" element={protect(<Quarantine />)} />
       <Route path="/agents/:agentId/timemachine" element={protect(<TimeMachine />)} />
