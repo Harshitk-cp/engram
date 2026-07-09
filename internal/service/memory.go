@@ -949,6 +949,13 @@ func (s *MemoryService) handleTension(ctx context.Context, tension *domain.Tensi
 				if err := w.contra.Create(ctx, existing.ID, m.ID); err != nil {
 					return err
 				}
+				// Surface the conflict for human resolution: a hard contradiction
+				// demotes the old belief but both can't be true, so flag it into
+				// the review queue where an operator picks the winner. Without
+				// this the pair is recorded but never reaches the review UI.
+				if err := w.mem.SetNeedsReview(ctx, existing.ID, true); err != nil {
+					return err
+				}
 			}
 			if w.mlog != nil {
 				return w.mlog.Create(ctx, buildContradictionMutation(existing, m.ID, existing.Confidence, newOldConfidence,

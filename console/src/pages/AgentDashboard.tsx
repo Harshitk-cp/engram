@@ -36,6 +36,7 @@ export default function AgentDashboard() {
                 <Link className="btn secondary" to={`/agents/${agentId}/memories`}>Browse beliefs</Link>
                 <Link className="btn secondary" to={`/agents/${agentId}/timemachine`}>Time machine</Link>
                 <Link className="btn secondary" to={`/agents/${agentId}/contradictions`}>Contradictions</Link>
+                <Link className="btn secondary" to={`/agents/${agentId}/schemas`}>Schemas</Link>
               <Link className="btn secondary" to={`/agents/${agentId}/quarantine`}>Quarantine</Link>
                 <button className="secondary" disabled={reembedding} onClick={reembed}>{reembedding ? "Re-embedding…" : "Re-embed"}</button>
                 <Link className="btn" to={`/agents/${agentId}/review`}>

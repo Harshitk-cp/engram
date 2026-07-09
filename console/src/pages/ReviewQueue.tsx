@@ -27,6 +27,50 @@ export default function ReviewQueue() {
     }
   }
 
+  async function act(id: string, fn: () => Promise<boolean> | boolean, ok: string) {
+    setMsg(null);
+    setBusy(id);
+    try {
+      const proceeded = await fn();
+      if (proceeded === false) return;
+      setMsg(ok);
+      state.reload();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Action failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const reverify = (id: string) =>
+    act(id, async () => { await Api.reviewAction(id, "verify"); return true; },
+      "Re-verified — freshness reset to current and the belief cleared from review. Recorded on the audit chain.");
+
+  const dismiss = (id: string) =>
+    act(id, async () => {
+      const reason = window.prompt("Dismiss this staleness flag without changing the belief. Reason (recorded in the audit trail):", "reviewed — still acceptable");
+      if (reason === null) return false;
+      await Api.reviewAction(id, "dismiss", reason);
+      return true;
+    }, "Dismissed — flag cleared, belief left unchanged. Recorded on the audit chain.");
+
+  const correct = (id: string, current: string) =>
+    act(id, async () => {
+      const content = window.prompt("Corrected belief text (recorded as an audited admin override):", current);
+      if (content === null || content.trim() === "" || content === current) return false;
+      const reason = window.prompt("Reason for the correction (recorded in the audit trail):", "corrected during review");
+      if (reason === null) return false;
+      await Api.updateMemory(id, { content, reason });
+      return true;
+    }, "Corrected — new content recorded and re-embedded. The prior version is preserved in history.");
+
+  const forget = (id: string) =>
+    act(id, async () => {
+      if (!window.confirm("Forget this belief entirely? It is removed from recall; the deletion is recorded on the audit chain.")) return false;
+      await Api.deleteMemory(id);
+      return true;
+    }, "Forgotten — the belief was deleted and the deletion recorded on the audit chain.");
+
   return (
     <Layout title={<><Link to="/agents">Agents</Link> / <Link to={`/agents/${agentId}`}>Agent</Link> / Review</>}>
       <div className="page-head">
@@ -68,7 +112,26 @@ export default function ReviewQueue() {
                     </div>
                   ))
                 ) : (
-                  <div className="muted">Flagged for review (no linked contradiction).</div>
+                  <div className="contradiction">
+                    <div className="vs">flagged as stale — no linked contradiction</div>
+                    <div className="muted" style={{ margin: "4px 0 2px" }}>
+                      Freshness has decayed below the review threshold. Confirm it's still current, correct it, dismiss the flag, or forget it.
+                    </div>
+                    <div className="resolve-actions">
+                      <button className="sm" disabled={busy === item.memory.id} onClick={() => reverify(item.memory.id)}>
+                        Re-verify
+                      </button>
+                      <button className="secondary sm" disabled={busy === item.memory.id} onClick={() => correct(item.memory.id, item.memory.content)}>
+                        Correct
+                      </button>
+                      <button className="secondary sm" disabled={busy === item.memory.id} onClick={() => dismiss(item.memory.id)}>
+                        Dismiss
+                      </button>
+                      <button className="danger sm" disabled={busy === item.memory.id} onClick={() => forget(item.memory.id)}>
+                        Forget
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
             ))}

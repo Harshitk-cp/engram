@@ -112,6 +112,19 @@ export interface BillingState {
   usage: Usage; agent_count: number; billing_enabled: boolean; plans: PlanOption[];
 }
 
+export interface Schema {
+  id: string; agent_id: string; schema_type: string; name: string;
+  description?: string; evidence_count: number; confidence: number;
+  contradiction_count?: number; applicable_contexts?: string[];
+  created_at?: string; updated_at?: string;
+}
+export interface ConsolidationResult {
+  episodes_processed: number; semantic_extracted: number; semantic_reinforced: number;
+  procedures_learned: number; procedures_reinforced: number;
+  schemas_detected: number; schemas_updated: number;
+  memories_merged: number; memories_decayed: number; memories_archived: number;
+}
+
 // ---------- Auth ----------
 export const Auth = {
   config: () => req<AuthConfig>("/auth/config"),
@@ -155,6 +168,13 @@ export const Api = {
   },
   reviewQueue: (agentId: string) =>
     req<{ items: ReviewItem[]; count: number }>(`/v1/agents/${agentId}/review-queue`),
+  schemas: (agentId: string) =>
+    req<{ schemas: Schema[]; count: number }>(`/v1/schemas?agent_id=${agentId}`),
+  consolidate: (agentId: string) =>
+    req<ConsolidationResult>(`/v1/cognitive/consolidate`, {
+      method: "POST",
+      body: JSON.stringify({ agent_id: agentId, scope: "full" }),
+    }),
   contradictions: (agentId: string) =>
     req<{ pairs: ContradictionPair[]; count: number }>(`/v1/agents/${agentId}/contradictions`),
   snapshot: (agentId: string, atISO: string) =>
@@ -168,6 +188,14 @@ export const Api = {
     }),
   updateMemory: (id: string, body: { confidence?: number; content?: string; reason: string }) =>
     req<Memory>(`/v1/memories/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  // Review-queue decision on a stale-flagged belief. verify = confirm still
+  // current (resets freshness, clears the flag); dismiss = clear the flag only.
+  // Both are recorded on the audit chain.
+  reviewAction: (id: string, action: "verify" | "dismiss", reason?: string) =>
+    req<Memory>(`/v1/memories/${id}/review`, {
+      method: "POST", body: JSON.stringify({ action, reason: reason ?? "" }),
+    }),
+  deleteMemory: (id: string) => req<void>(`/v1/memories/${id}`, { method: "DELETE" }),
   listCanon: () =>
     req<{ memories: Memory[]; count: number }>("/v1/canon/").then((r) => r.memories ?? []),
   createCanon: (agent_id: string, content: string, type: string) =>
