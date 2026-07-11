@@ -74,7 +74,20 @@ curl "http://localhost:8080/v1/memories/recall?agent_id=AGENT_UUID&query=display
 
 ## Use it as an MCP server
 
-Engram ships a standalone **[MCP](https://modelcontextprotocol.io) server** (`engram-mcp`) that exposes **37 memory tools** to Claude Desktop, Cursor, Windsurf, or any MCP-compatible host — `remember`, `recall`, `recall_graph`, `get_hot_context`, `ingest_conversation`, plus episodic, schema, anchor, metacognition, calibration, and audit tools.
+Engram exposes a built-in **[MCP](https://modelcontextprotocol.io) `/mcp` endpoint** with **37 memory tools** (`remember`, `recall`, `recall_graph`, `get_hot_context`, `ingest_conversation`, plus episodic, schema, anchor, metacognition, calibration, and audit tools) to Claude Code, Claude Desktop, Cursor, Windsurf, or any MCP-compatible host.
+
+**One command — no local binary, no config file to edit:**
+
+```bash
+claude mcp add --transport http engram \
+  "http://localhost:8080/mcp?agent_id=your-agent-id" \
+  --header "Authorization: Bearer mk_your_key_here"
+```
+
+Swap the host for your managed cloud (e.g. `"https://console.hakuya.ai/mcp?agent_id=..."`). The console's **Connect** page generates this exact command pre-filled with a freshly scoped key and agent, so there's nothing to fill in by hand.
+
+<details>
+<summary>Prefer the standalone <code>engram-mcp</code> binary (stdio / offline)?</summary>
 
 ```json
 {
@@ -91,6 +104,8 @@ Engram ships a standalone **[MCP](https://modelcontextprotocol.io) server** (`en
   }
 }
 ```
+
+</details>
 
 Full tool list and host setup: **[docs.hakuya.ai/guides/mcp](https://docs.hakuya.ai/guides/mcp)**.
 

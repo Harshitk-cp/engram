@@ -273,7 +273,8 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 
 	// Embedded MCP endpoint (Streamable HTTP). Lets any MCP client connect with
 	// just a URL + an Engram API key — no local engram-mcp binary, no env vars:
-	//   claude mcp add --transport http engram https://<host>/mcp \
+	//   claude mcp add --transport http engram \
+	//     "https://<host>/mcp?agent_id=<agent-id>" \
 	//     --header "Authorization: Bearer <api-key>"
 	// Authed by the same API keys as /v1 (APIKeyAuth 401s invalid keys). Tool
 	// calls reuse the full REST stack in-process (no socket, no extra port) via
