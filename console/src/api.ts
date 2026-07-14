@@ -141,6 +141,18 @@ export const Auth = {
 };
 
 // ---------- Data plane ----------
+export interface AskCitation {
+  index: number; memory_id: string; agent_id: string; agent_name?: string;
+  type: string; content: string; confidence: number; provenance?: string; score: number;
+}
+export interface AskResult {
+  answer: string; citations: AskCitation[]; query: string; count: number; agent_ids: string[];
+}
+export interface DocumentIngestResult {
+  filename: string; mode: string; chunks: number; memories_created: number;
+  memories_reinforced?: number; quarantined?: boolean; truncated?: boolean;
+}
+
 export const Api = {
   listAgents: (limit = 50, offset = 0) =>
     req<{ agents: Agent[]; total: number; count: number; limit: number; offset: number }>(
@@ -153,6 +165,62 @@ export const Api = {
       body: JSON.stringify(external_id ? { name, external_id } : { name }),
     }),
   dashboard: (agentId: string) => req<Dashboard>(`/v1/agents/${agentId}/dashboard`),
+  // Studio · Ask — grounded Q&A across one/several/all agents (empty agentIds = all).
+  ask: (query: string, agentIds: string[] = [], topK = 10) => {
+    const p = new URLSearchParams({ query, top_k: String(topK) });
+    if (agentIds.length) p.set("agent_ids", agentIds.join(","));
+    return req<AskResult>(`/v1/ask?${p.toString()}`);
+  },
+  // Studio · Import — upload a document (multipart) to ingest as memories. Uses
+  // a raw fetch because req() forces application/json; the browser must set the
+  // multipart boundary itself.
+  uploadDocument: async (
+    file: File,
+    agentId: string,
+    mode: "extract" | "verbatim",
+    quarantine = false,
+    onProgress?: (p: { processed: number; total: number }) => void
+  ): Promise<DocumentIngestResult> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("agent_id", agentId);
+    fd.append("mode", mode);
+    if (quarantine) fd.append("quarantine", "true");
+    const res = await fetch("/v1/documents/ingest", { method: "POST", credentials: "include", body: fd });
+    if (res.status === 401) window.dispatchEvent(new CustomEvent("engram:unauthorized"));
+    if (!res.ok) {
+      // Pre-stream validation errors come back as a normal JSON error body.
+      const text = await res.text();
+      const body = text ? JSON.parse(text) : undefined;
+      throw new ApiError(res.status, (body && body.error) || res.statusText);
+    }
+    // Success is a stream of newline-delimited JSON progress events ending in "done".
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    let done: DocumentIngestResult | undefined;
+    for (;;) {
+      const { value, done: finished } = await reader.read();
+      if (value) buf += decoder.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        const evt = JSON.parse(line);
+        if (evt.event === "start" || evt.event === "progress") {
+          onProgress?.({ processed: evt.processed ?? 0, total: evt.total ?? 0 });
+        } else if (evt.event === "done") {
+          done = evt as DocumentIngestResult;
+        } else if (evt.event === "error") {
+          throw new ApiError(500, evt.error || "ingest failed");
+        }
+      }
+      if (finished) break;
+    }
+    if (!done) throw new ApiError(500, "ingest ended without a result");
+    return done;
+  },
   memories: (
     agentId: string,
     opts: { tier?: string; type?: string; provenance?: string; binding?: string; limit?: number; offset?: number } = {}

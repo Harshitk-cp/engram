@@ -1,5 +1,5 @@
 -- 011_anchor_binding.up.sql
--- Phase 1 of Engram's binding model (see engram_docs/ANCHOR_MODEL.md): gives every
+-- Phase 1 of Engram's binding model: gives every
 -- memory trace something to hold onto — an ANCHOR: who/what the trace is about.
 --
 -- Until now a trace recorded only which agent FORMED it, never who it was ABOUT,

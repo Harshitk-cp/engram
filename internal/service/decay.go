@@ -305,7 +305,7 @@ func (s *DecayService) ApplyDecay(ctx context.Context, memory *domain.Memory, al
 
 // applyDecayEff is the core decay computation, parameterized by the effective
 // (possibly per-tenant) decay settings.
-func (s *DecayService) applyDecayEff(ctx context.Context, memory *domain.Memory, allMemories []domain.Memory, eff effDecay) *DecayResult {
+func (s *DecayService) applyDecayEff(_ context.Context, memory *domain.Memory, allMemories []domain.Memory, eff effDecay) *DecayResult {
 	result := &DecayResult{
 		MemoryID:    memory.ID,
 		OldCurrency: memory.Currency,

@@ -455,7 +455,12 @@ func (s *MemoryService) createWithOptions(ctx context.Context, m *domain.Memory,
 					if len(m.Embedding) > 0 && len(existing.Embedding) > 0 {
 						sim = cosineSimilarity(m.Embedding, existing.Embedding)
 					}
-					if sim >= ReinforcementThreshold {
+					// High cosine alone is not enough to reinforce: negation is nearly
+					// invisible to embeddings, so "likes paneer" and "dislikes paneer"
+					// look like duplicates. Reinforcing here would strengthen the stale
+					// opposite and discard the correction. Refuse to reinforce across a
+					// polarity flip.
+					if sim >= ReinforcementThreshold && !contradiction.PolarityConflict(existing.Content, m.Content) {
 						reinforcementCandidate = &similar[i]
 					}
 				}

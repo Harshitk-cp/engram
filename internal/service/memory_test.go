@@ -354,6 +354,10 @@ func (m *mockLLMClient) Summarize(ctx context.Context, memories []domain.Memory)
 	return m.summarizeResult, nil
 }
 
+func (m *mockLLMClient) Answer(ctx context.Context, question string, memories []domain.Memory) (string, error) {
+	return m.summarizeResult, nil
+}
+
 func (m *mockLLMClient) CheckContradiction(ctx context.Context, stmtA, stmtB string) (bool, error) {
 	return m.checkContradictionResult, nil
 }

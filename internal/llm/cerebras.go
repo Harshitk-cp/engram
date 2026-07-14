@@ -236,6 +236,24 @@ func (c *CerebrasClient) Summarize(ctx context.Context, memories []domain.Memory
 	return result, nil
 }
 
+func (c *CerebrasClient) Answer(ctx context.Context, question string, memories []domain.Memory) (string, error) {
+	var sb strings.Builder
+	for i, m := range memories {
+		sb.WriteString(fmt.Sprintf("%d. [%s][%s] %s\n", i+1, provenanceTag(m.Provenance), m.Type, m.Content))
+	}
+
+	messages := []cerebrasMessage{
+		{Role: "user", Content: fmt.Sprintf(answerPrompt, sb.String(), question)},
+	}
+
+	result, err := c.complete(ctx, messages, 0.2)
+	if err != nil {
+		return "", fmt.Errorf("answer: %w", err)
+	}
+
+	return result, nil
+}
+
 func (c *CerebrasClient) CheckContradiction(ctx context.Context, stmtA, stmtB string) (bool, error) {
 	messages := []cerebrasMessage{
 		{Role: "user", Content: fmt.Sprintf(contradictionPrompt, stmtA, stmtB)},

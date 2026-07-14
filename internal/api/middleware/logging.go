@@ -29,6 +29,13 @@ func (rw *responseWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// Unwrap exposes the underlying ResponseWriter so http.ResponseController can
+// reach optional interfaces (e.g. http.Flusher) through this wrapper — needed
+// for streaming responses like document-ingest progress.
+func (rw *responseWriter) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
+}
+
 // Logging returns middleware that logs each request with structured JSON output.
 func Logging(logger *zap.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {

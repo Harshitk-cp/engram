@@ -225,6 +225,7 @@ type LLMClient interface {
 	Extract(ctx context.Context, conversation []Message) ([]ExtractedMemory, error)
 	IngestConversation(ctx context.Context, messages []Message) ([]ExtractedConversationMemory, error)
 	Summarize(ctx context.Context, memories []Memory) (string, error)
+	Answer(ctx context.Context, question string, memories []Memory) (string, error)
 	CheckContradiction(ctx context.Context, stmtA, stmtB string) (bool, error)
 	CheckTension(ctx context.Context, stmtA, stmtB string) (*TensionResult, error)
 	ExtractEpisodeStructure(ctx context.Context, content string) (*EpisodeExtraction, error)

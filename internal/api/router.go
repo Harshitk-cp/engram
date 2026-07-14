@@ -193,6 +193,8 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 	authHandler := handlers.NewAuthHandler(authSvc, sessionTTL)
 	agentHandler := handlers.NewAgentHandler(agentSvc)
 	memoryHandler := handlers.NewMemoryHandler(memorySvc, hybridRecallSvc, entityStore, sessionStore)
+	askHandler := handlers.NewAskHandler(hybridRecallSvc, llmClient, agentStore, logger)
+	documentHandler := handlers.NewDocumentHandler(memorySvc, llmClient, agentStore, billingStore, billingEnabled, logger)
 	anchorHandler := handlers.NewAnchorHandler(entityStore, memoryStore)
 	sessionHandler := handlers.NewSessionHandler(sessionStore, entityStore, agentStore, 0)
 	canonHandler := handlers.NewCanonHandler(memorySvc, memoryStore)
@@ -236,8 +238,8 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 	metricsCollector := mw.NewMetricsCollector(&app.requestCount, &app.errorCount)
 
 	// Global middleware (order matters)
-	r.Use(mw.RequestID)        // Generate/extract request ID first
-	r.Use(mw.SecurityHeaders)  // Clickjacking/MIME/CSP hardening on every response
+	r.Use(mw.RequestID)       // Generate/extract request ID first
+	r.Use(mw.SecurityHeaders) // Clickjacking/MIME/CSP hardening on every response
 	if origins := config.CORSAllowedOrigins(); len(origins) == 1 && origins[0] == "*" {
 		logger.Warn("CORS_ALLOWED_ORIGINS is '*' — any website can call the API; set an explicit origin allowlist in production")
 	}
@@ -375,6 +377,10 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 			r.Post("/{id}/restore", memoryHandler.Restore)
 			r.Get("/{id}/mutations", learningHandler.GetMutationHistory)
 		})
+
+		r.Get("/ask", askHandler.Ask)
+
+		r.Post("/documents/ingest", documentHandler.Ingest)
 
 		// Provenance Firewall: review-queue decisions (admin-scoped).
 		r.Route("/quarantine", func(r chi.Router) {

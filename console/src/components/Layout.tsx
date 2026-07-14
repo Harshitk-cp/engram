@@ -20,6 +20,7 @@ const icons = {
   billing: "M1 4h22v16H1z M1 10h22 M6 15h4",
   connect: "M5 12.55a11 11 0 0 1 14.08 0 M1.42 9a16 16 0 0 1 21.16 0 M8.53 16.11a6 6 0 0 1 6.95 0 M12 20h.01",
   subjects: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M23 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75",
+  studio: "M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z",
 };
 
 function useClickOutside(onClose: () => void) {
@@ -168,6 +169,7 @@ export function Layout({ title, children }: { title?: React.ReactNode; children:
         <div className="brand"><Logo /></div>
         <div className="nav-section">Workspace</div>
         <NavLink to="/agents" className="nav-link"><Icon path={icons.agents} /> Agents</NavLink>
+        <NavLink to="/studio" className="nav-link"><Icon path={icons.studio} /> Studio</NavLink>
         <NavLink to="/canon" className="nav-link"><Icon path={icons.canon} /> Canon</NavLink>
         <NavLink to="/subjects" className="nav-link"><Icon path={icons.subjects} /> Subjects</NavLink>
         <NavLink to="/keys" className="nav-link"><Icon path={icons.keys} /> API Keys</NavLink>

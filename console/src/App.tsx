@@ -14,6 +14,7 @@ import Quarantine from "./pages/Quarantine";
 import Subjects from "./pages/Subjects";
 import Keys from "./pages/Keys";
 import Connect from "./pages/Connect";
+import Studio from "./pages/Studio";
 import Canon from "./pages/Canon";
 import Schemas from "./pages/Schemas";
 import Audit from "./pages/Audit";
@@ -47,6 +48,7 @@ export default function App() {
       <Route path="/signup" element={<PublicOnly><Signup /></PublicOnly>} />
       <Route path="/" element={<Navigate to="/agents" replace />} />
       <Route path="/agents" element={protect(<Agents />)} />
+      <Route path="/studio" element={protect(<Studio />)} />
       <Route path="/agents/:agentId" element={protect(<AgentDashboard />)} />
       <Route path="/agents/:agentId/memories" element={protect(<Memories />)} />
       <Route path="/agents/:agentId/review" element={protect(<ReviewQueue />)} />

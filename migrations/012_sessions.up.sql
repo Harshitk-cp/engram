@@ -1,5 +1,5 @@
 -- 012_sessions.up.sql
--- Phase 2 of Engram's binding model (see engram_docs/ANCHOR_MODEL.md): the SESSION
+-- Phase 2 of Engram's binding model: the SESSION
 -- axis — short-term memory tied to one conversation. A session optionally belongs
 -- to an anchor (a returning guest's call) or is anonymous (a walk-in chat).
 --

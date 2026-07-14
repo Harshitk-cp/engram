@@ -33,6 +33,8 @@ type MockClient struct {
 	DetectRelationshipsError        error
 	IngestConversationResponse      []domain.ExtractedConversationMemory
 	IngestConversationError         error
+	AnswerResponse                  string
+	AnswerError                     error
 
 	// Call tracking for assertions
 	ClassifyCalls                []string
@@ -59,6 +61,7 @@ func NewMockClient() *MockClient {
 	return &MockClient{
 		ClassifyResponse:  domain.MemoryTypeFact,
 		SummarizeResponse: "Mock summary",
+		AnswerResponse:    "Mock answer",
 		ExtractResponse:   []domain.ExtractedMemory{},
 		CheckTensionResponse: &domain.TensionResult{
 			Type:         domain.ContradictionNone,
@@ -110,6 +113,13 @@ func (c *MockClient) Summarize(ctx context.Context, memories []domain.Memory) (s
 		return "", c.SummarizeError
 	}
 	return c.SummarizeResponse, nil
+}
+
+func (c *MockClient) Answer(ctx context.Context, question string, memories []domain.Memory) (string, error) {
+	if c.AnswerError != nil {
+		return "", c.AnswerError
+	}
+	return c.AnswerResponse, nil
 }
 
 func (c *MockClient) CheckContradiction(ctx context.Context, stmtA, stmtB string) (bool, error) {
@@ -198,6 +208,8 @@ func (c *MockClient) Reset() {
 	c.ExtractError = nil
 	c.SummarizeResponse = "Mock summary"
 	c.SummarizeError = nil
+	c.AnswerResponse = "Mock answer"
+	c.AnswerError = nil
 	c.CheckContradictionResponse = false
 	c.CheckContradictionError = nil
 	c.CheckTensionResponse = &domain.TensionResult{
