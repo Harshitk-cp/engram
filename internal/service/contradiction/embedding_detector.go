@@ -72,8 +72,25 @@ func (d *EmbeddingDetector) CheckTension(
 
 	similarity := cosineSimilarity(existingEmb, incomingEmb)
 
-	// Outside the contradiction zone — unrelated topics or near-duplicate (reinforce).
-	if similarity < contradictionZoneLower || similarity >= contradictionZoneUpper {
+	// Below the zone: unrelated topics.
+	if similarity < contradictionZoneLower {
+		return &domain.TensionResult{Type: domain.ContradictionNone, TensionScore: 0}, nil
+	}
+
+	// Above the zone: near-duplicate in embedding space → normally reinforce. But
+	// negation is almost invisible to embeddings ("vegetarian" vs "non-vegetarian"
+	// embed ~0.9), so a polarity flip hides here — exactly the class pure cosine
+	// misses. When the two carry opposite polarity, surface it as a low-confidence
+	// tension (score < the hybrid escalation threshold) so it is confirmed by the
+	// LLM judge / flagged for review instead of being swallowed as a duplicate.
+	if similarity >= contradictionZoneUpper {
+		if PolarityConflict(existingText, incomingText) {
+			return &domain.TensionResult{
+				Type:         domain.ContradictionSoft,
+				TensionScore: 0.5,
+				Explanation:  "embedding-based: polarity asymmetry on near-duplicate content — needs confirmation",
+			}, nil
+		}
 		return &domain.TensionResult{Type: domain.ContradictionNone, TensionScore: 0}, nil
 	}
 

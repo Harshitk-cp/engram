@@ -219,6 +219,24 @@ func (c *AnthropicClient) Summarize(ctx context.Context, memories []domain.Memor
 	return result, nil
 }
 
+func (c *AnthropicClient) Answer(ctx context.Context, question string, memories []domain.Memory) (string, error) {
+	var sb strings.Builder
+	for i, m := range memories {
+		sb.WriteString(fmt.Sprintf("%d. [%s][%s] %s\n", i+1, provenanceTag(m.Provenance), m.Type, m.Content))
+	}
+
+	messages := []anthropicMessage{
+		{Role: "user", Content: fmt.Sprintf(answerPrompt, sb.String(), question)},
+	}
+
+	result, err := c.complete(ctx, messages, 1024)
+	if err != nil {
+		return "", fmt.Errorf("answer: %w", err)
+	}
+
+	return result, nil
+}
+
 func (c *AnthropicClient) CheckContradiction(ctx context.Context, stmtA, stmtB string) (bool, error) {
 	messages := []anthropicMessage{
 		{Role: "user", Content: fmt.Sprintf(contradictionPrompt, stmtA, stmtB)},

@@ -15,7 +15,7 @@ export default function Connect() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<{ apiKey: string; agentId: string; agentName: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"cmd" | "cfg" | null>(null);
 
   const toggleScope = (s: string) =>
     setScopes((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
@@ -46,18 +46,24 @@ export default function Connect() {
   };
 
   const apiUrl = window.location.origin;
+  const mcpUrl = result ? `${apiUrl}/mcp?agent_id=${result.agentId}` : "";
+
+  // Claude Code / Cursor / any Streamable-HTTP MCP host: one command, no local
+  // binary and no config file to edit. The key + agent are baked in.
+  const cliCommand = result
+    ? `claude mcp add --transport http engram "${mcpUrl}" --header "Authorization: Bearer ${result.apiKey}"`
+    : "";
+
+  // Fallback for hosts that only take a JSON config (e.g. Claude Desktop): still
+  // point at the hosted HTTP endpoint — no engram-mcp binary required.
   const config = result
     ? JSON.stringify(
         {
           mcpServers: {
             engram: {
-              command: "engram-mcp",
-              args: ["--transport", "stdio"],
-              env: {
-                ENGRAM_API_URL: apiUrl,
-                ENGRAM_API_KEY: result.apiKey,
-                ENGRAM_AGENT_ID: result.agentId,
-              },
+              type: "http",
+              url: mcpUrl,
+              headers: { Authorization: `Bearer ${result.apiKey}` },
             },
           },
         },
@@ -66,17 +72,17 @@ export default function Connect() {
       )
     : "";
 
-  const copy = async () => {
-    await navigator.clipboard.writeText(config);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const copy = async (text: string, which: "cmd" | "cfg") => {
+    await navigator.clipboard.writeText(text);
+    setCopied(which);
+    setTimeout(() => setCopied(null), 1500);
   };
 
   return (
     <Layout title="Connect">
       <div className="page-head">
         <h2>Connect via MCP</h2>
-        <p>Provision an agent and a scoped key in one step, then paste the generated config into Claude Desktop, Cursor, or any MCP host.</p>
+        <p>Provision an agent and a scoped key in one step, then run one command to connect Claude Code, Cursor, or any MCP host — no local binary, no config file to edit.</p>
       </div>
 
       {!result ? (
@@ -134,12 +140,23 @@ export default function Connect() {
 
           <div className="card">
             <div className="row-between" style={{ marginBottom: 10 }}>
-              <div className="stat-label" style={{ margin: 0 }}>claude_desktop_config.json</div>
-              <button className="secondary sm" onClick={copy}>{copied ? "Copied ✓" : "Copy"}</button>
+              <div className="stat-label" style={{ margin: 0 }}>Claude Code / Cursor — run this once</div>
+              <button className="secondary sm" onClick={() => copy(cliCommand, "cmd")}>{copied === "cmd" ? "Copied ✓" : "Copy"}</button>
+            </div>
+            <pre className="config-block">{cliCommand}</pre>
+            <p className="muted" style={{ marginTop: 10, fontSize: "0.8rem" }}>
+              Paste into your terminal. It registers the hosted endpoint directly — no <code>engram-mcp</code> binary and no config file to edit. Restart the MCP host and the memory tools appear.
+            </p>
+          </div>
+
+          <div className="card">
+            <div className="row-between" style={{ marginBottom: 10 }}>
+              <div className="stat-label" style={{ margin: 0 }}>Config-only hosts (e.g. Claude Desktop) — JSON</div>
+              <button className="secondary sm" onClick={() => copy(config, "cfg")}>{copied === "cfg" ? "Copied ✓" : "Copy"}</button>
             </div>
             <pre className="config-block">{config}</pre>
             <p className="muted" style={{ marginTop: 10, fontSize: "0.8rem" }}>
-              Build the binary with <code>go build -o engram-mcp ./cmd/engram-mcp</code> and use its absolute path for <code>command</code> if it isn't on your PATH. Restart the MCP host after saving.
+              For hosts that only accept a JSON file. Points at the same hosted HTTP endpoint — still no local binary. Restart the host after saving.
             </p>
           </div>
 

@@ -7,9 +7,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Plan is a managed-cloud subscription tier. The data plane stays plan-agnostic;
-// only the quota middleware and billing handler read it. Pricing tiers mirror the
-// roadmap: Developer $29 / Team $149 / Growth $499 (see engram_docs/plan.md P2-2).
+// Plan is a managed-cloud subscription tier.
 type Plan string
 
 const (

@@ -12,7 +12,8 @@ import (
 // client can connect to <server>/mcp with just an Engram API key — no local
 // engram-mcp binary, no env vars:
 //
-//	claude mcp add --transport http engram https://console.hakuya.ai/mcp \
+//	claude mcp add --transport http engram \
+//	  "https://console.hakuya.ai/mcp?agent_id=your-agent-id" \
 //	  --header "Authorization: Bearer mk_or_rk_key"
 //
 // The transport is stateless: each POST is one JSON-RPC call. Per request we

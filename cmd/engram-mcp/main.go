@@ -1,4 +1,15 @@
-// engram-mcp is the Model Context Protocol server for Engram.
+// engram-mcp is the standalone Model Context Protocol server for Engram.
+//
+// Most deployments do NOT need this binary: the Engram server already exposes a
+// built-in Streamable-HTTP MCP endpoint at /mcp, so any client connects with one
+// command and no local process:
+//
+//	claude mcp add --transport http engram \
+//	  "http://localhost:8080/mcp?agent_id=your-agent-id" \
+//	  --header "Authorization: Bearer mk_..."
+//
+// Use this binary only when you need a local stdio process (offline, or a host
+// that cannot reach the server over HTTP).
 //
 // Usage:
 //
