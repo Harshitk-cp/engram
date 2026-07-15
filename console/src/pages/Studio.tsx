@@ -1,8 +1,24 @@
 import { useState, useEffect } from "react";
-import { Api } from "../api";
-import type { AskResult, DocumentIngestResult } from "../api";
+import { Link } from "react-router-dom";
+import { Api, ApiError } from "../api";
+import type { AskResult, DocumentIngestResult, ImportTarget } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
+
+function UpgradeNotice({ message }: { message: string }) {
+  return (
+    <div className="card" style={{ borderColor: "var(--accent-border)", background: "var(--accent-dim)" }}>
+      <div className="row-between" style={{ gap: 12 }}>
+        <span className="secondary">{message}</span>
+        <Link to="/billing"><button className="sm">View plans</button></Link>
+      </div>
+    </div>
+  );
+}
+
+function isPaymentRequired(e: unknown): e is ApiError {
+  return e instanceof ApiError && e.status === 402;
+}
 
 type Tab = "ask" | "import";
 
@@ -54,6 +70,7 @@ function AskPanel() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<AskResult | null>(cache.ask.result);
+  const [upgrade, setUpgrade] = useState<string | null>(null);
 
   useEffect(() => { cache.ask.scope = scope; }, [scope]);
   useEffect(() => { cache.ask.selected = selected; }, [selected]);
@@ -65,6 +82,7 @@ function AskPanel() {
 
   const ask = async () => {
     setErr(null);
+    setUpgrade(null);
     if (!q.trim()) {
       setErr("Enter a question");
       return;
@@ -78,7 +96,8 @@ function AskPanel() {
     try {
       setResult(await Api.ask(q.trim(), ids, 10));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Ask failed");
+      if (isPaymentRequired(e)) setUpgrade(e.message);
+      else setErr(e instanceof Error ? e.message : "Ask failed");
     } finally {
       setBusy(false);
     }
@@ -135,6 +154,7 @@ function AskPanel() {
           </p>
         </div>
 
+        {upgrade && <UpgradeNotice message={upgrade} />}
         {err && <div className="error-box">{err}</div>}
         <div className="row">
           <button disabled={busy} onClick={ask}>
@@ -198,6 +218,9 @@ function ImportPanel() {
   const [err, setErr] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null);
   const [result, setResult] = useState<DocumentIngestResult | null>(cache.imp.result);
+  const [upgrade, setUpgrade] = useState<string | null>(null);
+  const [target, setTarget] = useState<ImportTarget>("agent");
+  const [subjectId, setSubjectId] = useState("");
 
   useEffect(() => { cache.imp.agentId = agentId; }, [agentId]);
   useEffect(() => { cache.imp.mode = mode; }, [mode]);
@@ -208,6 +231,7 @@ function ImportPanel() {
 
   const upload = async () => {
     setErr(null);
+    setUpgrade(null);
     setResult(null);
     setProgress(null);
     if (!agentId) {
@@ -218,11 +242,16 @@ function ImportPanel() {
       setErr("Choose a file to upload");
       return;
     }
+    if (target === "subject" && !subjectId.trim()) {
+      setErr("Enter a subject id to import into");
+      return;
+    }
     setBusy(true);
     try {
-      setResult(await Api.uploadDocument(file, agentId, mode, quarantine, (p) => setProgress(p)));
+      setResult(await Api.uploadDocument(file, agentId, mode, quarantine, (p) => setProgress(p), target, subjectId.trim() || undefined));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Upload failed");
+      if (isPaymentRequired(e)) setUpgrade(e.message);
+      else setErr(e instanceof Error ? e.message : "Upload failed");
     } finally {
       setBusy(false);
       setProgress(null);
@@ -235,13 +264,36 @@ function ImportPanel() {
     <div className="grid" style={{ gap: 16, maxWidth: 720 }}>
       <div className="card grid" style={{ gap: 16 }}>
         <div>
-          <label>Target agent</label>
+          <label>Ingesting agent</label>
           <select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
             <option value="">Select an agent…</option>
             {list.map((a) => (
               <option key={a.id} value={a.id}>{a.name || a.id}</option>
             ))}
           </select>
+        </div>
+
+        <div>
+          <label>Import into</label>
+          <div className="row" style={{ marginBottom: 8 }}>
+            <button type="button" className={target === "agent" ? "sm" : "secondary sm"} onClick={() => setTarget("agent")}>This agent</button>
+            <button type="button" className={target === "subject" ? "sm" : "secondary sm"} onClick={() => setTarget("subject")}>A subject</button>
+            <button type="button" className={target === "canon" ? "sm" : "secondary sm"} onClick={() => setTarget("canon")}>Organization</button>
+          </div>
+          {target === "subject" && (
+            <input
+              placeholder="Subject id (e.g. customer-123) — created if new"
+              value={subjectId}
+              onChange={(e) => setSubjectId(e.target.value)}
+            />
+          )}
+          <p className="muted" style={{ fontSize: "0.78rem", marginTop: 6 }}>
+            {target === "agent"
+              ? "Private to the selected agent."
+              : target === "subject"
+                ? "Scoped to a subject/anchor — recalled per-subject and erasable on request (GDPR)."
+                : "Organization-wide canon — shared authoritative knowledge across all agents."}
+          </p>
         </div>
 
         <div>
@@ -278,6 +330,7 @@ function ImportPanel() {
           </p>
         </div>
 
+        {upgrade && <UpgradeNotice message={upgrade} />}
         {err && <div className="error-box">{err}</div>}
         {busy && (
           <div className="grid" style={{ gap: 6 }}>

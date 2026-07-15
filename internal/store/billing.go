@@ -81,11 +81,11 @@ func (s *BillingStore) SetPlan(ctx context.Context, tenantID uuid.UUID, plan dom
 func (s *BillingStore) CurrentUsage(ctx context.Context, tenantID uuid.UUID) (*domain.Usage, error) {
 	u := &domain.Usage{}
 	err := s.db.QueryRow(ctx,
-		`SELECT period_month, memories_written, recalls
+		`SELECT period_month, memories_written, recalls, asks, imports
 		   FROM usage_counters
 		  WHERE tenant_id = $1 AND period_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
 		tenantID,
-	).Scan(&u.PeriodMonth, &u.MemoriesWritten, &u.Recalls)
+	).Scan(&u.PeriodMonth, &u.MemoriesWritten, &u.Recalls, &u.Asks, &u.Imports)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// No activity this period yet — report a zeroed counter.
@@ -102,6 +102,14 @@ func (s *BillingStore) IncrementMemories(ctx context.Context, tenantID uuid.UUID
 
 func (s *BillingStore) IncrementRecalls(ctx context.Context, tenantID uuid.UUID, n int64) error {
 	return s.increment(ctx, tenantID, "recalls", n)
+}
+
+func (s *BillingStore) IncrementAsks(ctx context.Context, tenantID uuid.UUID, n int64) error {
+	return s.increment(ctx, tenantID, "asks", n)
+}
+
+func (s *BillingStore) IncrementImports(ctx context.Context, tenantID uuid.UUID, n int64) error {
+	return s.increment(ctx, tenantID, "imports", n)
 }
 
 // increment performs an atomic upsert into the current month's row. The column

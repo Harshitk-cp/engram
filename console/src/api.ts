@@ -150,8 +150,9 @@ export interface AskResult {
 }
 export interface DocumentIngestResult {
   filename: string; mode: string; chunks: number; memories_created: number;
-  memories_reinforced?: number; quarantined?: boolean; truncated?: boolean;
+  memories_reinforced?: number; target?: string; quarantined?: boolean; truncated?: boolean;
 }
+export type ImportTarget = "agent" | "subject" | "canon";
 
 export const Api = {
   listAgents: (limit = 50, offset = 0) =>
@@ -179,12 +180,16 @@ export const Api = {
     agentId: string,
     mode: "extract" | "verbatim",
     quarantine = false,
-    onProgress?: (p: { processed: number; total: number }) => void
+    onProgress?: (p: { processed: number; total: number }) => void,
+    target: ImportTarget = "agent",
+    anchorExternalId?: string
   ): Promise<DocumentIngestResult> => {
     const fd = new FormData();
     fd.append("file", file);
     fd.append("agent_id", agentId);
     fd.append("mode", mode);
+    fd.append("target", target);
+    if (target === "subject" && anchorExternalId) fd.append("anchor_external_id", anchorExternalId);
     if (quarantine) fd.append("quarantine", "true");
     const res = await fetch("/v1/documents/ingest", { method: "POST", credentials: "include", body: fd });
     if (res.status === 401) window.dispatchEvent(new CustomEvent("engram:unauthorized"));

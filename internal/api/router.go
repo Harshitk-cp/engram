@@ -194,7 +194,7 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 	agentHandler := handlers.NewAgentHandler(agentSvc)
 	memoryHandler := handlers.NewMemoryHandler(memorySvc, hybridRecallSvc, entityStore, sessionStore)
 	askHandler := handlers.NewAskHandler(hybridRecallSvc, llmClient, agentStore, logger)
-	documentHandler := handlers.NewDocumentHandler(memorySvc, llmClient, agentStore, billingStore, billingEnabled, logger)
+	documentHandler := handlers.NewDocumentHandler(memorySvc, llmClient, agentStore, entityStore, billingStore, billingEnabled, logger)
 	anchorHandler := handlers.NewAnchorHandler(entityStore, memoryStore)
 	sessionHandler := handlers.NewSessionHandler(sessionStore, entityStore, agentStore, 0)
 	canonHandler := handlers.NewCanonHandler(memorySvc, memoryStore)
@@ -378,9 +378,9 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 			r.Get("/{id}/mutations", learningHandler.GetMutationHistory)
 		})
 
-		r.Get("/ask", askHandler.Ask)
+		r.With(mw.EnforceAskQuota(billingStore, billingEnabled)).Get("/ask", askHandler.Ask)
 
-		r.Post("/documents/ingest", documentHandler.Ingest)
+		r.With(mw.EnforceImportQuota(billingStore, billingEnabled)).Post("/documents/ingest", documentHandler.Ingest)
 
 		// Provenance Firewall: review-queue decisions (admin-scoped).
 		r.Route("/quarantine", func(r chi.Router) {
