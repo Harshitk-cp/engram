@@ -4,15 +4,25 @@ import { Api } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
 import { AsyncView, Stat, TierBars } from "../components/ui";
+import { useConfirm } from "../components/Dialog";
 
 export default function AgentDashboard() {
   const { agentId = "" } = useParams();
   const state = useAsync(() => Api.dashboard(agentId), [agentId]);
+  const confirm = useConfirm();
   const [reembedMsg, setReembedMsg] = useState<string | null>(null);
   const [reembedding, setReembedding] = useState(false);
 
   async function reembed() {
-    if (!window.confirm("Re-embed every memory for this agent with the current embedding model? Use this after switching to a different model of the same dimension.")) return;
+    if (
+      !(await confirm({
+        title: "Re-embed all memories?",
+        message:
+          "Re-embeds every memory for this agent with the current embedding model. Use after switching to a different model of the same dimension.",
+        confirmLabel: "Re-embed",
+      }))
+    )
+      return;
     setReembedding(true); setReembedMsg(null);
     try {
       const r = await Api.reembedAgent(agentId);
@@ -33,23 +43,27 @@ export default function AgentDashboard() {
                 <p className="mono">{agentId}</p>
               </div>
               <div className="row wrap">
-                <Link className="btn secondary" to={`/agents/${agentId}/memories`}>Browse beliefs</Link>
-                <Link className="btn secondary" to={`/agents/${agentId}/timemachine`}>Time machine</Link>
-                <Link className="btn secondary" to={`/agents/${agentId}/contradictions`}>Contradictions</Link>
-                <Link className="btn secondary" to={`/agents/${agentId}/schemas`}>Schemas</Link>
-              <Link className="btn secondary" to={`/agents/${agentId}/quarantine`}>Quarantine</Link>
                 <button className="secondary" disabled={reembedding} onClick={reembed}>{reembedding ? "Re-embedding…" : "Re-embed"}</button>
                 <Link className="btn" to={`/agents/${agentId}/review`}>
-                  Review queue {d.needs_review_count > 0 && <span className="badge">{d.needs_review_count}</span>}
+                  Review queue {d.needs_review_count > 0 && <span className="chip warn">{d.needs_review_count}</span>}
                 </Link>
               </div>
             </div>
+
+            <div className="subnav">
+              <Link to={`/agents/${agentId}/memories`}>Browse beliefs</Link>
+              <Link to={`/agents/${agentId}/timemachine`}>Time machine</Link>
+              <Link to={`/agents/${agentId}/contradictions`}>Contradictions</Link>
+              <Link to={`/agents/${agentId}/schemas`}>Schemas</Link>
+              <Link to={`/agents/${agentId}/quarantine`}>Quarantine</Link>
+            </div>
+
             {reembedMsg && <div className="notice" style={{ marginBottom: 14 }}>{reembedMsg}</div>}
 
             <div className="stat-grid">
-              <Stat label="Total beliefs" value={d.total_memories.toLocaleString()} />
-              <Stat label="Needs review" value={d.needs_review_count} warn={d.needs_review_count > 0} />
-              <Stat label="Contradictions" value={d.contradiction_count} warn={d.contradiction_count > 0} />
+              <Stat to={`/agents/${agentId}/memories`} label="Total beliefs" value={d.total_memories.toLocaleString()} />
+              <Stat to={`/agents/${agentId}/review`} label="Needs review" value={d.needs_review_count} warn={d.needs_review_count > 0} />
+              <Stat to={`/agents/${agentId}/contradictions`} label="Contradictions" value={d.contradiction_count} warn={d.contradiction_count > 0} />
               <Stat
                 label="Learning velocity"
                 value={d.learning_velocity != null ? d.learning_velocity.toFixed(2) : "—"}

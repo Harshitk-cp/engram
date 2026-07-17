@@ -26,7 +26,10 @@ type PlanLimits struct {
 	MaxMemoriesPerMonth int64 `json:"max_memories_per_month"`
 	MaxAsksPerMonth     int64 `json:"max_asks_per_month"`
 	MaxImportsPerMonth  int64 `json:"max_imports_per_month"`
-	PriceUSD            int   `json:"price_usd"`
+	// Observability gates the enterprise observability dashboard + API (per-tenant
+	// usage/cost/latency/health analytics). A boolean plan feature, not metered.
+	Observability bool `json:"observability"`
+	PriceUSD      int   `json:"price_usd"`
 }
 
 // Unlimited is the sentinel used by PlanLimits for "no cap".
@@ -35,9 +38,9 @@ const Unlimited = -1
 var planLimits = map[Plan]PlanLimits{
 	PlanFree:       {MaxAgents: 1, MaxMemoriesPerMonth: 1_000, MaxAsksPerMonth: 0, MaxImportsPerMonth: 0, PriceUSD: 0},
 	PlanDeveloper:  {MaxAgents: 5, MaxMemoriesPerMonth: 50_000, MaxAsksPerMonth: 500, MaxImportsPerMonth: 100, PriceUSD: 29},
-	PlanTeam:       {MaxAgents: 25, MaxMemoriesPerMonth: 500_000, MaxAsksPerMonth: 5_000, MaxImportsPerMonth: 1_000, PriceUSD: 149},
-	PlanGrowth:     {MaxAgents: 100, MaxMemoriesPerMonth: 5_000_000, MaxAsksPerMonth: 50_000, MaxImportsPerMonth: 10_000, PriceUSD: 499},
-	PlanEnterprise: {MaxAgents: Unlimited, MaxMemoriesPerMonth: Unlimited, MaxAsksPerMonth: Unlimited, MaxImportsPerMonth: Unlimited, PriceUSD: 0},
+	PlanTeam:       {MaxAgents: 25, MaxMemoriesPerMonth: 500_000, MaxAsksPerMonth: 5_000, MaxImportsPerMonth: 1_000, Observability: true, PriceUSD: 149},
+	PlanGrowth:     {MaxAgents: 100, MaxMemoriesPerMonth: 5_000_000, MaxAsksPerMonth: 50_000, MaxImportsPerMonth: 10_000, Observability: true, PriceUSD: 499},
+	PlanEnterprise: {MaxAgents: Unlimited, MaxMemoriesPerMonth: Unlimited, MaxAsksPerMonth: Unlimited, MaxImportsPerMonth: Unlimited, Observability: true, PriceUSD: 0},
 }
 
 // LimitsFor returns the caps for a plan, falling back to the free tier for any

@@ -4,6 +4,7 @@ import { Api } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
 import { AsyncView } from "../components/ui";
+import { ConfBar } from "../components/charts";
 import { tierOf } from "../format";
 
 // datetime-local <-> ISO helpers (the input works in local time).
@@ -76,9 +77,9 @@ export default function TimeMachine() {
                           <td style={{ maxWidth: 460 }}>
                             <Link className="link" to={`/memories/${b.id}`}>{b.content}</Link>
                           </td>
-                          <td><span className="pill">{b.type}</span></td>
-                          <td><span className={`pill ${t}`}>{t}</span></td>
-                          <td className="conf">{b.confidence.toFixed(2)}</td>
+                          <td><span className="chip">{b.type}</span></td>
+                          <td><span className={`chip ${t}`}>{t}</span></td>
+                          <td><ConfBar value={b.confidence} tier={t} /></td>
                         </tr>
                       );
                     })}

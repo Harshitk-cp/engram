@@ -170,6 +170,26 @@ func TestEnforceAskQuota_DisabledIsPassthrough(t *testing.T) {
 	}
 }
 
+func TestEnforceObservability_GatedBelowTeam(t *testing.T) {
+	store := &fakeBillingStore{plan: domain.PlanDeveloper}
+	h := EnforceObservability(store, true)(okHandler())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodGet, "/v1/observability/overview", nil)))
+	if rec.Code != http.StatusPaymentRequired {
+		t.Fatalf("developer plan should be gated from observability, got %d", rec.Code)
+	}
+}
+
+func TestEnforceObservability_TeamPasses(t *testing.T) {
+	store := &fakeBillingStore{plan: domain.PlanTeam}
+	h := EnforceObservability(store, true)(okHandler())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodGet, "/v1/observability/overview", nil)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("team plan should have observability, got %d", rec.Code)
+	}
+}
+
 func TestEnforceAgentQuota_AtLimitBlocks(t *testing.T) {
 	max := domain.LimitsFor(domain.PlanDeveloper).MaxAgents
 	store := &fakeBillingStore{plan: domain.PlanDeveloper, agentCount: max}

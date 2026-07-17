@@ -4,6 +4,8 @@ import { Api, ApiError } from "../api";
 import type { AskResult, DocumentIngestResult, ImportTarget } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
+import { Segmented } from "../components/ui";
+import { CheckIcon } from "../components/icons";
 
 function UpgradeNotice({ message }: { message: string }) {
   return (
@@ -53,9 +55,12 @@ export default function Studio() {
         <h2>Studio</h2>
         <p>Ask questions across one, several, or all of your agents' memory as a single store — or import documents as memories.</p>
       </div>
-      <div className="row" style={{ marginBottom: 18 }}>
-        <button className={tab === "ask" ? "sm" : "secondary sm"} onClick={() => setTab("ask")}>Ask</button>
-        <button className={tab === "import" ? "sm" : "secondary sm"} onClick={() => setTab("import")}>Import</button>
+      <div style={{ marginBottom: 18 }}>
+        <Segmented<Tab>
+          value={tab}
+          onChange={setTab}
+          options={[{ value: "ask", label: "Ask" }, { value: "import", label: "Import" }]}
+        />
       </div>
       {tab === "ask" ? <AskPanel /> : <ImportPanel />}
     </Layout>
@@ -110,13 +115,12 @@ function AskPanel() {
       <div className="card grid" style={{ gap: 16 }}>
         <div>
           <label>Search scope</label>
-          <div className="row" style={{ marginBottom: 8 }}>
-            <button type="button" className={scope === "all" ? "sm" : "secondary sm"} onClick={() => setScope("all")}>
-              All agents (as one memory)
-            </button>
-            <button type="button" className={scope === "select" ? "sm" : "secondary sm"} onClick={() => setScope("select")}>
-              Pick agents
-            </button>
+          <div style={{ marginBottom: 8 }}>
+            <Segmented<"all" | "select">
+              value={scope}
+              onChange={setScope}
+              options={[{ value: "all", label: "All agents (as one memory)" }, { value: "select", label: "Pick agents" }]}
+            />
           </div>
           {scope === "select" && (
             <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
@@ -189,7 +193,7 @@ function AskPanel() {
               <div className="grid" style={{ gap: 10 }}>
                 {result.citations.map((c) => (
                   <div key={c.memory_id} className="row" style={{ gap: 10, alignItems: "flex-start" }}>
-                    <span className="badge mono">[{c.index}]</span>
+                    <span className="chip mono">[{c.index}]</span>
                     <div style={{ flex: 1 }}>
                       <div>{c.content}</div>
                       <div className="muted" style={{ fontSize: "0.78rem", marginTop: 3 }}>
@@ -275,10 +279,16 @@ function ImportPanel() {
 
         <div>
           <label>Import into</label>
-          <div className="row" style={{ marginBottom: 8 }}>
-            <button type="button" className={target === "agent" ? "sm" : "secondary sm"} onClick={() => setTarget("agent")}>This agent</button>
-            <button type="button" className={target === "subject" ? "sm" : "secondary sm"} onClick={() => setTarget("subject")}>A subject</button>
-            <button type="button" className={target === "canon" ? "sm" : "secondary sm"} onClick={() => setTarget("canon")}>Organization</button>
+          <div style={{ marginBottom: 8 }}>
+            <Segmented<ImportTarget>
+              value={target}
+              onChange={setTarget}
+              options={[
+                { value: "agent", label: "This agent" },
+                { value: "subject", label: "A subject" },
+                { value: "canon", label: "Organization" },
+              ]}
+            />
           </div>
           {target === "subject" && (
             <input
@@ -298,13 +308,12 @@ function ImportPanel() {
 
         <div>
           <label>How to ingest</label>
-          <div className="row" style={{ marginBottom: 8 }}>
-            <button type="button" className={mode === "extract" ? "sm" : "secondary sm"} onClick={() => setMode("extract")}>
-              Extract facts (LLM)
-            </button>
-            <button type="button" className={mode === "verbatim" ? "sm" : "secondary sm"} onClick={() => setMode("verbatim")}>
-              Store chunks verbatim
-            </button>
+          <div style={{ marginBottom: 8 }}>
+            <Segmented<"extract" | "verbatim">
+              value={mode}
+              onChange={setMode}
+              options={[{ value: "extract", label: "Extract facts (LLM)" }, { value: "verbatim", label: "Store chunks verbatim" }]}
+            />
           </div>
           <p className="muted" style={{ fontSize: "0.78rem" }}>
             {mode === "extract"
@@ -352,14 +361,9 @@ function ImportPanel() {
       </div>
 
       {result && (
-        <div className="card" style={{ borderColor: "var(--success)" }}>
+        <div className="card" style={{ borderColor: "rgba(74,222,128,0.28)" }}>
           <div className="row" style={{ gap: 10 }}>
-            <span
-              className="badge"
-              style={{ background: "rgba(74,222,128,0.12)", color: "var(--success)", borderColor: "rgba(74,222,128,0.3)" }}
-            >
-              ✓ Done
-            </span>
+            <span className="chip ok"><CheckIcon size={13} /> Done</span>
             <span className="secondary">
               <strong>{result.memories_created}</strong> new{" "}
               {result.memories_reinforced ? <>(+{result.memories_reinforced} reinforced) </> : null}
@@ -374,7 +378,7 @@ function ImportPanel() {
           )}
           {result.truncated && (
             <p className="muted" style={{ marginTop: 8, fontSize: "0.8rem" }}>
-              ⚠ Document was large; only the first portion was ingested.
+              Document was large; only the first portion was ingested.
             </p>
           )}
         </div>

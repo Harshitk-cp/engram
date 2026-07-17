@@ -4,6 +4,7 @@ import { Api, BillingState, PlanOption } from "../api";
 import { Layout } from "../components/Layout";
 import { useAsync } from "../hooks";
 import { AsyncView } from "../components/ui";
+import { useConfirm } from "../components/Dialog";
 
 // Razorpay Checkout is loaded on demand from their CDN (it injects window.Razorpay).
 interface RazorpaySuccess {
@@ -103,7 +104,7 @@ function PlanCard({
     <div className="card" style={{ flex: 1, minWidth: 200, borderColor: current ? "var(--accent)" : undefined }}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h3 style={{ margin: 0 }}>{PLAN_LABELS[plan] ?? plan}</h3>
-        {current && <span className="badge">current</span>}
+        {current && <span className="chip accent">current</span>}
       </div>
       <div style={{ fontSize: "1.6rem", fontWeight: 700, margin: "10px 0" }}>
         ${limits.price_usd}
@@ -191,11 +192,16 @@ function BillingInner({ data, reload }: { data: BillingState; reload: () => void
     }
   }, [searchParams]);
 
+  const confirm = useConfirm();
+
   const onCancel = async () => {
     if (
-      !window.confirm(
-        "Cancel your subscription? You'll keep access until the end of the current billing period, then drop to the Free plan.",
-      )
+      !(await confirm({
+        title: "Cancel subscription?",
+        message: "You'll keep access until the end of the current billing period, then drop to the Free plan.",
+        danger: true,
+        confirmLabel: "Cancel subscription",
+      }))
     )
       return;
     setBusy(true);
@@ -218,7 +224,7 @@ function BillingInner({ data, reload }: { data: BillingState; reload: () => void
       action === "downgrade"
         ? `Downgrade to ${label}? You'll keep your current plan until the end of this billing cycle, then move to ${label}. You won't be charged now.`
         : `Upgrade to ${label}? This takes effect immediately.`;
-    if (!window.confirm(msg)) return;
+    if (!(await confirm({ title: "Change plan", message: msg, confirmLabel: action === "downgrade" ? "Downgrade" : "Upgrade" }))) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -267,7 +273,7 @@ function BillingInner({ data, reload }: { data: BillingState; reload: () => void
             <div style={{ fontSize: "1.25rem", fontWeight: 700 }}>
               {PLAN_LABELS[data.plan] ?? data.plan}
               {data.subscription_status && data.subscription_status !== "active" && (
-                <span className="pill" style={{ marginLeft: 8 }}>{data.subscription_status}</span>
+                <span className="chip warn" style={{ marginLeft: 8 }}>{data.subscription_status}</span>
               )}
             </div>
           </div>

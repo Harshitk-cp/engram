@@ -585,7 +585,7 @@ func ingestConversationHandler(c *Client) ToolHandler {
 			sync = v
 		}
 		body := map[string]interface{}{"messages": msgs, "sync": sync}
-		if v := strArg(a, "anchor"); v != "" {
+		if v := c.ResolveAnchor(strArg(a, "anchor")); v != "" {
 			body["anchor_external_id"] = v
 		}
 		if v := strArg(a, "session_id"); v != "" {

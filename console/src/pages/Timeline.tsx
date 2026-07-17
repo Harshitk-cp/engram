@@ -3,25 +3,8 @@ import { Api, Mutation } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
 import { AsyncView } from "../components/ui";
+import { Sparkline } from "../components/charts";
 import { dateTime, displayContent } from "../format";
-
-function Sparkline({ mutations }: { mutations: Mutation[] }) {
-  const pts = mutations
-    .filter((m) => m.new_confidence != null)
-    .map((m) => m.new_confidence as number)
-    .reverse();
-  if (pts.length < 2) return null;
-  const w = 600, h = 60, pad = 4;
-  const max = 1, min = 0;
-  const step = (w - pad * 2) / (pts.length - 1);
-  const y = (v: number) => h - pad - ((v - min) / (max - min)) * (h - pad * 2);
-  const d = pts.map((v, i) => `${i === 0 ? "M" : "L"} ${pad + i * step} ${y(v)}`).join(" ");
-  return (
-    <svg width="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ display: "block" }}>
-      <path d={d} fill="none" stroke="var(--accent-2)" strokeWidth="2" />
-    </svg>
-  );
-}
 
 function delta(m: Mutation): string {
   if (m.old_confidence == null || m.new_confidence == null) return "";
@@ -62,12 +45,18 @@ export default function Timeline() {
               }
             : null;
           const mutations = genesis ? [...rawMutations, genesis] : rawMutations;
+          const confPts = mutations
+            .filter((m) => m.new_confidence != null)
+            .map((m) => m.new_confidence as number)
+            .reverse();
           return (
           <>
-            <div className="card" style={{ marginBottom: 18 }}>
-              <div className="stat-label" style={{ marginBottom: 8 }}>Confidence over time</div>
-              <Sparkline mutations={mutations} />
-            </div>
+            {confPts.length >= 2 && (
+              <div className="card" style={{ marginBottom: 18 }}>
+                <div className="stat-label" style={{ marginBottom: 10 }}>Confidence over time</div>
+                <Sparkline data={confPts} height={64} id="belief" />
+              </div>
+            )}
             <ol className="timeline">
               {mutations.map((m) => (
                 <li key={m.id} className="timeline-item">

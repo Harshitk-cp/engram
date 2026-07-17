@@ -34,6 +34,6 @@ export function isShredded(content?: string): boolean {
   return !!content && content.startsWith("enc:v1:");
 }
 export function displayContent(content?: string): string {
-  if (isShredded(content)) return "🔒 [crypto-shredded — unrecoverable]";
+  if (isShredded(content)) return "[crypto-shredded — unrecoverable]";
   return content ?? "";
 }

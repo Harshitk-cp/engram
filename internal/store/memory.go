@@ -1445,3 +1445,24 @@ func (s *MemoryStore) CountNeedsReview(ctx context.Context, agentID, tenantID uu
 	).Scan(&n)
 	return n, err
 }
+
+// TenantHealth returns a tenant-wide memory/belief health rollup in a single
+// query (for the observability layer). "active" excludes archived + quarantined.
+func (s *MemoryStore) TenantHealth(ctx context.Context, tenantID uuid.UUID) (*domain.TenantHealth, error) {
+	h := &domain.TenantHealth{}
+	err := s.db.QueryRow(ctx, `
+		SELECT
+			COUNT(*),
+			COUNT(*) FILTER (WHERE NOT is_archived AND binding <> 'quarantine'),
+			COUNT(*) FILTER (WHERE is_archived),
+			COUNT(*) FILTER (WHERE binding = 'quarantine'),
+			COUNT(*) FILTER (WHERE NOT is_archived AND binding <> 'quarantine' AND confidence <= 0.4),
+			COUNT(*) FILTER (WHERE needs_review AND NOT is_archived),
+			COALESCE(AVG(confidence) FILTER (WHERE NOT is_archived AND binding <> 'quarantine'), 0)
+		FROM memories WHERE tenant_id = $1`, tenantID).
+		Scan(&h.TotalMemories, &h.Active, &h.Archived, &h.Quarantined, &h.AtRisk, &h.NeedsReview, &h.AvgConfidence)
+	if err != nil {
+		return nil, err
+	}
+	return h, nil
+}

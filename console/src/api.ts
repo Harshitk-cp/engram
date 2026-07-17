@@ -154,7 +154,54 @@ export interface DocumentIngestResult {
 }
 export type ImportTarget = "agent" | "subject" | "canon";
 
+export interface OpMetrics {
+  count: number; errors: number; error_pct: number;
+  mean_ms: number; p50_ms: number; p95_ms: number; p99_ms: number;
+}
+export interface ObservabilitySnapshot {
+  plan: string;
+  generated_at: string;
+  usage: { period_month: string; memories_written: number; recalls: number; asks: number; imports: number };
+  limits: {
+    max_agents: number; max_memories_per_month: number;
+    max_asks_per_month: number; max_imports_per_month: number;
+    observability: boolean; price_usd: number;
+  };
+  headroom_pct: Record<string, number>;
+  estimated_cost: { total_usd: number; by_resource: Record<string, number>; note: string };
+  performance: { total: OpMetrics; by_op: Record<string, OpMetrics> };
+  health: {
+    total_memories: number; active: number; archived: number; quarantined: number;
+    at_risk: number; needs_review: number; avg_confidence: number;
+  };
+  scale: { agents: number; subjects: number };
+  audit: {
+    valid: boolean; verified_ms: number; sealed_total: number; head_seq: number;
+    window_days: number; mutations_window: number; per_day: number; by_type: Record<string, number>;
+  };
+}
+
+export interface ActivityPoint { date: string; count: number; }
+export interface AgentSummary {
+  agent_id: string; name: string; total_memories: number;
+  tier_counts: Record<string, number>; needs_review: number;
+  contradictions: number; stability_score?: number; learning_velocity?: number;
+}
+export interface OverviewSnapshot {
+  generated_at: string;
+  health: {
+    total_memories: number; active: number; archived: number; quarantined: number;
+    at_risk: number; needs_review: number; avg_confidence: number;
+  };
+  attention: { needs_review: number; quarantined: number; contradictions: number; total: number };
+  audit: { valid: boolean; verified_ms: number; sealed_total: number; head_seq: number };
+  activity: ActivityPoint[];
+  scale: { agents: number; subjects: number };
+  agents: AgentSummary[];
+}
+
 export const Api = {
+  overview: () => req<OverviewSnapshot>("/v1/overview"),
   listAgents: (limit = 50, offset = 0) =>
     req<{ agents: Agent[]; total: number; count: number; limit: number; offset: number }>(
       `/v1/agents/?limit=${limit}&offset=${offset}`
@@ -166,6 +213,7 @@ export const Api = {
       body: JSON.stringify(external_id ? { name, external_id } : { name }),
     }),
   dashboard: (agentId: string) => req<Dashboard>(`/v1/agents/${agentId}/dashboard`),
+  observability: () => req<ObservabilitySnapshot>("/v1/observability/overview"),
   // Studio · Ask — grounded Q&A across one/several/all agents (empty agentIds = all).
   ask: (query: string, agentIds: string[] = [], topK = 10) => {
     const p = new URLSearchParams({ query, top_k: String(topK) });
@@ -204,7 +252,7 @@ export const Api = {
     const decoder = new TextDecoder();
     let buf = "";
     let done: DocumentIngestResult | undefined;
-    for (;;) {
+    for (; ;) {
       const { value, done: finished } = await reader.read();
       if (value) buf += decoder.decode(value, { stream: true });
       let nl: number;

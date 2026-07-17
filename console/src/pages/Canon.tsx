@@ -3,6 +3,9 @@ import { Api } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
 import { AsyncView } from "../components/ui";
+import { ConfBar } from "../components/charts";
+import { useConfirm } from "../components/Dialog";
+import { useToast } from "../components/Toast";
 import { tierOf } from "../format";
 
 const TYPES = ["fact", "preference", "decision", "constraint"];
@@ -15,6 +18,8 @@ export default function Canon() {
   const [agentId, setAgentId] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const confirm = useConfirm();
+  const toast = useToast();
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -33,9 +38,10 @@ export default function Canon() {
   }
 
   async function remove(id: string) {
-    if (!window.confirm("Remove this org-wide fact?")) return;
+    if (!(await confirm({ title: "Remove org-wide fact?", message: "This canon fact will no longer be visible to any agent.", danger: true, confirmLabel: "Remove" }))) return;
     try {
       await Api.deleteCanon(id);
+      toast.success("Canon fact removed.");
       canon.reload();
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "Delete failed");
@@ -96,9 +102,9 @@ export default function Canon() {
                   return (
                     <tr key={m.id}>
                       <td style={{ maxWidth: 480 }}>{m.content}</td>
-                      <td><span className="pill">{m.type}</span></td>
-                      <td><span className={`pill ${t}`}>{t}</span></td>
-                      <td className="conf">{m.confidence.toFixed(2)}</td>
+                      <td><span className="chip">{m.type}</span></td>
+                      <td><span className={`chip ${t}`}>{t}</span></td>
+                      <td><ConfBar value={m.confidence} tier={t} /></td>
                       <td><button className="danger sm" onClick={() => remove(m.id)}>Remove</button></td>
                     </tr>
                   );

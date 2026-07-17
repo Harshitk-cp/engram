@@ -250,7 +250,7 @@ function EngineTuning() {
       {canEdit && (
         <div className="row" style={{ gap: 10, marginTop: 20 }}>
           <button disabled={!dirty || saving} onClick={save}>
-            {saving ? "Saving…" : saved ? "Saved ✓" : "Save changes"}
+            {saving ? "Saving…" : saved ? "Saved" : "Save changes"}
           </button>
           <button className="secondary" disabled={!dirty || saving} onClick={revert}>
             Revert
@@ -294,8 +294,8 @@ export default function Settings() {
             {me.orgs.map((o) => (
               <tr key={o.tenant_id}>
                 <td>{o.tenant_name}</td>
-                <td><span className="pill">{o.role}</span></td>
-                <td>{o.tenant_id === me.active_tenant_id ? <span className="badge">active</span> : ""}</td>
+                <td><span className="chip">{o.role}</span></td>
+                <td>{o.tenant_id === me.active_tenant_id ? <span className="chip ok">active</span> : ""}</td>
               </tr>
             ))}
           </tbody>

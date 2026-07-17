@@ -21,6 +21,10 @@ func (w *quotaResponseWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
+// Unwrap exposes the underlying writer so http.ResponseController can reach
+// optional interfaces (e.g. http.Flusher) for streaming handlers behind this wrap.
+func (w *quotaResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 func (w *quotaResponseWriter) ok() bool {
 	// Default to 200 when the handler never explicitly set a status.
 	if w.status == 0 {
@@ -205,4 +209,37 @@ func EnforceImportQuota(billing domain.BillingStore, enabled bool) func(http.Han
 		func(l domain.PlanLimits) int64 { return l.MaxImportsPerMonth },
 		func(u *domain.Usage) int64 { return u.Imports },
 		billing.IncrementImports)
+}
+
+// EnforceFeature gates a boolean plan feature (no metering): 402 feature_unavailable
+// when the plan doesn't include it. Pass-through when billing is disabled (self-host).
+func EnforceFeature(billing domain.BillingStore, enabled bool, feature, requiredPlan string, isEnabled func(domain.PlanLimits) bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		if !enabled || billing == nil {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			tenant := TenantFromContext(r.Context())
+			if tenant == nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+			b, err := billing.GetBilling(r.Context(), tenant.ID)
+			if err != nil {
+				next.ServeHTTP(w, r) // fail open rather than block a paying customer
+				return
+			}
+			if !isEnabled(domain.LimitsFor(b.Plan)) {
+				writeFeatureGate(w, feature, requiredPlan)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// EnforceObservability gates the enterprise observability dashboard/API behind a plan.
+func EnforceObservability(billing domain.BillingStore, enabled bool) func(http.Handler) http.Handler {
+	return EnforceFeature(billing, enabled, "observability", string(domain.PlanTeam),
+		func(l domain.PlanLimits) bool { return l.Observability })
 }

@@ -69,6 +69,13 @@ func scanAnchor(row pgx.Row) (*domain.Entity, error) {
 const anchorCols = `id, tenant_id, COALESCE(agent_id, '00000000-0000-0000-0000-000000000000'::uuid),
 	name, entity_type, aliases, metadata, is_anchor, COALESCE(external_id, ''), created_at, updated_at`
 
+// CountAnchors returns the number of subjects (anchors) in a tenant.
+func (s *EntityStore) CountAnchors(ctx context.Context, tenantID uuid.UUID) (int, error) {
+	var n int
+	err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM entities WHERE tenant_id = $1 AND is_anchor = TRUE`, tenantID).Scan(&n)
+	return n, err
+}
+
 func (s *EntityStore) GetAnchor(ctx context.Context, id, tenantID uuid.UUID) (*domain.Entity, error) {
 	return scanAnchor(s.db.QueryRow(ctx,
 		`SELECT `+anchorCols+` FROM entities
