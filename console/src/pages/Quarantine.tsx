@@ -4,15 +4,23 @@ import { Api } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
 import { AsyncView } from "../components/ui";
+import { usePrompt } from "../components/Dialog";
 
 export default function Quarantine() {
   const { agentId = "" } = useParams();
   const state = useAsync(() => Api.quarantine(agentId), [agentId]);
+  const prompt = usePrompt();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   async function release(id: string) {
-    const note = window.prompt("Optional note for the audit trail (why this is trusted):") ?? "";
+    const note = await prompt({
+      title: "Release from quarantine",
+      message: "Admit this write to active memory.",
+      placeholder: "Optional note (why it's trusted) — recorded in the audit trail",
+      multiline: true,
+    });
+    if (note === null) return;
     setBusy(id);
     setMsg(null);
     try {
@@ -27,8 +35,15 @@ export default function Quarantine() {
   }
 
   async function reject(id: string) {
-    const note = window.prompt("Optional note for the audit trail (why this is rejected):") ?? "";
-    if (!window.confirm("Permanently delete this quarantined write? This is recorded in the audit chain.")) return;
+    const note = await prompt({
+      title: "Reject & delete this write?",
+      message: "Permanently discards this untrusted write. Recorded in the audit chain.",
+      placeholder: "Optional note (why it's rejected)",
+      multiline: true,
+      danger: true,
+      confirmLabel: "Reject & delete",
+    });
+    if (note === null) return;
     setBusy(id);
     setMsg(null);
     try {
@@ -58,8 +73,8 @@ export default function Quarantine() {
               <div key={item.id} className="review-item">
                 <div className="row-between">
                   <div className="row" style={{ gap: 8 }}>
-                    <span className="pill">{item.provenance}</span>
-                    {item.type && <span className="pill">{item.type}</span>}
+                    <span className="chip accent">{item.provenance}</span>
+                    {item.type && <span className="chip">{item.type}</span>}
                   </div>
                   <span className="muted" style={{ fontSize: "0.78rem" }}>
                     {item.quarantined_at ? new Date(item.quarantined_at).toLocaleString() : ""}
@@ -67,7 +82,7 @@ export default function Quarantine() {
                 </div>
                 <div className="belief">{item.content}</div>
                 {item.quarantine_reason && (
-                  <div className="muted" style={{ fontSize: "0.8rem", marginTop: 6 }}>⚠ {item.quarantine_reason}</div>
+                  <div className="muted" style={{ fontSize: "0.8rem", marginTop: 6 }}>{item.quarantine_reason}</div>
                 )}
                 <div className="resolve-actions" style={{ marginTop: 10 }}>
                   <button className="sm" disabled={busy === item.id} onClick={() => release(item.id)}>Release</button>

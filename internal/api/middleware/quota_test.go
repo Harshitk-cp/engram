@@ -17,6 +17,8 @@ type fakeBillingStore struct {
 	plan       domain.Plan
 	memories   int64
 	recalls    int64
+	asks       int64
+	imports    int64
 	agentCount int
 	getErr     error
 }
@@ -35,7 +37,7 @@ func (f *fakeBillingStore) SetPlan(context.Context, uuid.UUID, domain.Plan, stri
 func (f *fakeBillingStore) CurrentUsage(_ context.Context, _ uuid.UUID) (*domain.Usage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return &domain.Usage{MemoriesWritten: f.memories, Recalls: f.recalls}, nil
+	return &domain.Usage{MemoriesWritten: f.memories, Recalls: f.recalls, Asks: f.asks, Imports: f.imports}, nil
 }
 func (f *fakeBillingStore) IncrementMemories(_ context.Context, _ uuid.UUID, n int64) error {
 	f.mu.Lock()
@@ -46,6 +48,18 @@ func (f *fakeBillingStore) IncrementMemories(_ context.Context, _ uuid.UUID, n i
 func (f *fakeBillingStore) IncrementRecalls(_ context.Context, _ uuid.UUID, n int64) error {
 	f.mu.Lock()
 	f.recalls += n
+	f.mu.Unlock()
+	return nil
+}
+func (f *fakeBillingStore) IncrementAsks(_ context.Context, _ uuid.UUID, n int64) error {
+	f.mu.Lock()
+	f.asks += n
+	f.mu.Unlock()
+	return nil
+}
+func (f *fakeBillingStore) IncrementImports(_ context.Context, _ uuid.UUID, n int64) error {
+	f.mu.Lock()
+	f.imports += n
 	f.mu.Unlock()
 	return nil
 }
@@ -112,6 +126,67 @@ func TestEnforceMemoryQuota_EnterpriseUnlimited(t *testing.T) {
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("enterprise should be unlimited, got %d", rec.Code)
+	}
+}
+
+func TestEnforceAskQuota_FreeIsGated(t *testing.T) {
+	store := &fakeBillingStore{plan: domain.PlanFree}
+	h := EnforceAskQuota(store, true)(okHandler())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodGet, "/v1/ask", nil)))
+	if rec.Code != http.StatusPaymentRequired {
+		t.Fatalf("free plan should be gated (402 feature_unavailable), got %d", rec.Code)
+	}
+}
+
+func TestEnforceAskQuota_UnderAllowancePasses(t *testing.T) {
+	store := &fakeBillingStore{plan: domain.PlanDeveloper, asks: 10}
+	h := EnforceAskQuota(store, true)(okHandler())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodGet, "/v1/ask", nil)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("under allowance should pass, got %d", rec.Code)
+	}
+}
+
+func TestEnforceAskQuota_AtAllowanceBlocks(t *testing.T) {
+	limit := domain.LimitsFor(domain.PlanDeveloper).MaxAsksPerMonth
+	store := &fakeBillingStore{plan: domain.PlanDeveloper, asks: limit}
+	h := EnforceAskQuota(store, true)(okHandler())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodGet, "/v1/ask", nil)))
+	if rec.Code != http.StatusPaymentRequired {
+		t.Fatalf("at allowance should block (402 quota_exceeded), got %d", rec.Code)
+	}
+}
+
+func TestEnforceAskQuota_DisabledIsPassthrough(t *testing.T) {
+	store := &fakeBillingStore{plan: domain.PlanFree}
+	h := EnforceAskQuota(store, false)(okHandler())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodGet, "/v1/ask", nil)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("disabled should pass through (self-host), got %d", rec.Code)
+	}
+}
+
+func TestEnforceObservability_GatedBelowTeam(t *testing.T) {
+	store := &fakeBillingStore{plan: domain.PlanDeveloper}
+	h := EnforceObservability(store, true)(okHandler())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodGet, "/v1/observability/overview", nil)))
+	if rec.Code != http.StatusPaymentRequired {
+		t.Fatalf("developer plan should be gated from observability, got %d", rec.Code)
+	}
+}
+
+func TestEnforceObservability_TeamPasses(t *testing.T) {
+	store := &fakeBillingStore{plan: domain.PlanTeam}
+	h := EnforceObservability(store, true)(okHandler())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, withTenant(httptest.NewRequest(http.MethodGet, "/v1/observability/overview", nil)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("team plan should have observability, got %d", rec.Code)
 	}
 }
 

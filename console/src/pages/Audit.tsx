@@ -3,6 +3,7 @@ import { Api, AuditStatus, ChainEntry } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
 import { AsyncView } from "../components/ui";
+import { ShieldIcon, ShieldCheckIcon, ShieldAlertIcon, LinkIcon } from "../components/icons";
 import { dateTime } from "../format";
 
 function shortHash(h?: string) {
@@ -60,7 +61,17 @@ export default function Audit() {
         {verifying && <div className="audit-sweep" />}
         <div className="audit-hero-main">
           <div className={`audit-shield ${verifying ? "scanning" : intact === false ? "broken" : intact ? "ok" : ""}`}>
-            {verifying ? "⟳" : intact === false ? "✕" : "✓"}
+            {verifying ? (
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+                <path d="M12 3a9 9 0 1 0 9 9" />
+              </svg>
+            ) : status == null ? (
+              <ShieldIcon size={24} />
+            ) : intact ? (
+              <ShieldCheckIcon size={24} />
+            ) : (
+              <ShieldAlertIcon size={24} />
+            )}
           </div>
           <div>
             <h2 style={{ marginBottom: 4 }}>
@@ -107,11 +118,11 @@ export default function Audit() {
         <div className="stat-grid" style={{ marginTop: 16 }}>
           <div className="stat"><div className="stat-value">{status.head_seq.toLocaleString()}</div><div className="stat-label">Records in chain</div></div>
           <div className="stat"><div className="stat-value">{status.checked.toLocaleString()}</div><div className="stat-label">Verified now</div></div>
-          <div className="stat"><div className="stat-value">{status.signed ? "HMAC ✓" : "unsigned"}</div><div className="stat-label">Export signing</div></div>
+          <div className="stat"><div className="stat-value">{status.signed ? "HMAC signed" : "unsigned"}</div><div className="stat-label">Export signing</div></div>
           <div className="stat audit-head">
             <div className="stat-label" style={{ marginTop: 0, marginBottom: 6 }}>Chain head</div>
             <button className="link-btn mono" title="Copy full head hash" onClick={copyHead}>
-              {copied ? "copied ✓" : shortHash(status.head_hash) || "— empty"}
+              {copied ? "copied" : shortHash(status.head_hash) || "— empty"}
             </button>
           </div>
         </div>
@@ -170,7 +181,7 @@ function ChainBlock({ e }: { e: ChainEntry }) {
         {e.reason && <div className="chain2-reason">{e.reason}</div>}
         <div className="chain2-hashes">
           <span className="chain2-h"><em>prev</em> <code>{shortHash(e.prev_hash)}</code></span>
-          <span className="chain2-arrow">⛓</span>
+          <span className="chain2-arrow"><LinkIcon size={13} /></span>
           <span className="chain2-h"><em>hash</em> <code>{shortHash(e.row_hash)}</code></span>
           {e.memory_id && <span className="chain2-mem">memory {e.memory_id.slice(0, 8)}</span>}
         </div>

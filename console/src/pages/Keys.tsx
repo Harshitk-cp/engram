@@ -3,10 +3,14 @@ import { Api } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
 import { AsyncView } from "../components/ui";
+import { useConfirm } from "../components/Dialog";
+import { useToast } from "../components/Toast";
 import { relativeTime } from "../format";
 
 export default function Keys() {
   const state = useAsync(() => Api.listKeys(), []);
+  const confirm = useConfirm();
+  const toast = useToast();
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>(["read", "write"]);
   const [newKey, setNewKey] = useState<string | null>(null);
@@ -30,9 +34,10 @@ export default function Keys() {
   }
 
   async function revoke(id: string) {
-    if (!window.confirm("Revoke this key? Apps using it will lose access immediately.")) return;
+    if (!(await confirm({ title: "Revoke API key?", message: "Apps using it will lose access immediately.", danger: true, confirmLabel: "Revoke" }))) return;
     try {
       await Api.revokeKey(id);
+      toast.success("API key revoked.");
       state.reload();
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "Revoke failed");
@@ -85,7 +90,7 @@ export default function Keys() {
                   <tr key={k.id}>
                     <td>{k.name || "—"}</td>
                     <td className="mono">{k.key_prefix}…</td>
-                    <td>{k.scopes.map((s) => <span key={s} className="pill" style={{ marginRight: 4 }}>{s}</span>)}</td>
+                    <td>{k.scopes.map((s) => <span key={s} className="chip" style={{ marginRight: 4 }}>{s}</span>)}</td>
                     <td className="muted">{k.created_by_email || <span className="conf">system</span>}</td>
                     <td className="muted">{k.last_used_at ? relativeTime(k.last_used_at) : "never"}</td>
                     <td><button className="danger sm" onClick={() => revoke(k.id)}>Revoke</button></td>

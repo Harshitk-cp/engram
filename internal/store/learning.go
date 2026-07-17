@@ -129,6 +129,7 @@ func (s *MutationLogStore) ChainEntries(ctx context.Context, tenantID uuid.UUID,
 		        seq, COALESCE(prev_hash, ''), COALESCE(row_hash, '')
 		   FROM mutation_log
 		  WHERE tenant_id = $1
+		    AND seq IS NOT NULL
 		    AND ($2::uuid IS NULL OR agent_id = $2)
 		  ORDER BY seq DESC
 		  LIMIT $3`,
@@ -193,6 +194,59 @@ func (s *MutationLogStore) VerifyChain(ctx context.Context, tenantID uuid.UUID) 
 		`SELECT valid, checked, break_seq, reason FROM verify_audit_chain($1)`, tenantID,
 	).Scan(&valid, &checked, &breakSeq, &reason)
 	return valid, checked, breakSeq, reason, err
+}
+
+// StatsSince returns tenant-wide mutation counts by type since a cutoff, plus the
+// total. A windowed rate + composition is the audit signal that scales; a
+// cumulative all-time count is not reviewable.
+func (s *MutationLogStore) StatsSince(ctx context.Context, tenantID uuid.UUID, since time.Time) (int64, map[string]int64, error) {
+	// Audit activity = sealed governance mutations. Exclude routine decay (which
+	// is logged but not sealed into the chain) so the metric stays reviewable.
+	rows, err := s.db.Query(ctx,
+		`SELECT mutation_type, COUNT(*) FROM mutation_log
+		 WHERE tenant_id = $1 AND created_at >= $2 AND seq IS NOT NULL AND mutation_type <> 'decay'
+		 GROUP BY mutation_type`, tenantID, since)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	byType := make(map[string]int64)
+	var total int64
+	for rows.Next() {
+		var t string
+		var n int64
+		if err := rows.Scan(&t, &n); err != nil {
+			return 0, nil, err
+		}
+		byType[t] = n
+		total += n
+	}
+	return total, byType, rows.Err()
+}
+
+// ActivitySeries returns per-day belief-affecting mutation counts since `since`,
+// keyed by YYYY-MM-DD. Routine decay is excluded so the series reflects real
+// learning/governance activity (the caller fills in zero-count days for gaps).
+func (s *MutationLogStore) ActivitySeries(ctx context.Context, tenantID uuid.UUID, since time.Time) (map[string]int64, error) {
+	rows, err := s.db.Query(ctx,
+		`SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS d, COUNT(*)
+		 FROM mutation_log
+		 WHERE tenant_id = $1 AND created_at >= $2 AND mutation_type <> 'decay'
+		 GROUP BY d ORDER BY d`, tenantID, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]int64)
+	for rows.Next() {
+		var d string
+		var n int64
+		if err := rows.Scan(&d, &n); err != nil {
+			return nil, err
+		}
+		out[d] = n
+	}
+	return out, rows.Err()
 }
 
 // ChainHead returns the tenant's current chain length and head hash (the value an

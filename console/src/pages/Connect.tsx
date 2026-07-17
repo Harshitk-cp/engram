@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Api } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
+import { Segmented } from "../components/ui";
+import { CheckIcon } from "../components/icons";
 
 const SCOPES = ["read", "write", "admin"];
 
@@ -90,9 +92,12 @@ export default function Connect() {
           {/* Agent */}
           <div>
             <label>Agent</label>
-            <div className="row" style={{ marginBottom: 8 }}>
-              <button type="button" className={mode === "existing" ? "sm" : "secondary sm"} onClick={() => setMode("existing")}>Use existing</button>
-              <button type="button" className={mode === "new" ? "sm" : "secondary sm"} onClick={() => setMode("new")}>Create new</button>
+            <div style={{ marginBottom: 8 }}>
+              <Segmented<"existing" | "new">
+                value={mode}
+                onChange={setMode}
+                options={[{ value: "existing", label: "Use existing" }, { value: "new", label: "Create new" }]}
+              />
             </div>
             {mode === "existing" ? (
               <select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
@@ -128,20 +133,20 @@ export default function Connect() {
         </div>
       ) : (
         <div className="grid" style={{ gap: 16, maxWidth: 720 }}>
-          <div className="card" style={{ borderColor: "var(--success)" }}>
+          <div className="card" style={{ borderColor: "rgba(74,222,128,0.28)" }}>
             <div className="row" style={{ gap: 10 }}>
-              <span className="badge" style={{ background: "rgba(74,222,128,0.12)", color: "var(--success)", borderColor: "rgba(74,222,128,0.3)" }}>✓ Ready</span>
+              <span className="chip ok"><CheckIcon size={13} /> Ready</span>
               <span className="secondary">Agent <strong>{result.agentName}</strong> + a {scopes.join("+")} key are provisioned.</span>
             </div>
             <p className="muted" style={{ marginTop: 10, fontSize: "0.82rem" }}>
-              ⚠ The API key below is shown <strong>once</strong> — copy the config now. You can revoke it anytime from API Keys.
+              The API key below is shown <strong>once</strong> — copy the config now. You can revoke it anytime from API Keys.
             </p>
           </div>
 
           <div className="card">
             <div className="row-between" style={{ marginBottom: 10 }}>
               <div className="stat-label" style={{ margin: 0 }}>Claude Code / Cursor — run this once</div>
-              <button className="secondary sm" onClick={() => copy(cliCommand, "cmd")}>{copied === "cmd" ? "Copied ✓" : "Copy"}</button>
+              <button className="secondary sm" onClick={() => copy(cliCommand, "cmd")}>{copied === "cmd" ? "Copied" : "Copy"}</button>
             </div>
             <pre className="config-block">{cliCommand}</pre>
             <p className="muted" style={{ marginTop: 10, fontSize: "0.8rem" }}>
@@ -152,7 +157,7 @@ export default function Connect() {
           <div className="card">
             <div className="row-between" style={{ marginBottom: 10 }}>
               <div className="stat-label" style={{ margin: 0 }}>Config-only hosts (e.g. Claude Desktop) — JSON</div>
-              <button className="secondary sm" onClick={() => copy(config, "cfg")}>{copied === "cfg" ? "Copied ✓" : "Copy"}</button>
+              <button className="secondary sm" onClick={() => copy(config, "cfg")}>{copied === "cfg" ? "Copied" : "Copy"}</button>
             </div>
             <pre className="config-block">{config}</pre>
             <p className="muted" style={{ marginTop: 10, fontSize: "0.8rem" }}>

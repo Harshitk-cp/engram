@@ -19,6 +19,7 @@ import (
 	"github.com/Harshitk-cp/engram/internal/domain"
 	"github.com/Harshitk-cp/engram/internal/embedding"
 	"github.com/Harshitk-cp/engram/internal/llm"
+	"github.com/Harshitk-cp/engram/internal/observability"
 	"github.com/Harshitk-cp/engram/internal/service"
 	"github.com/Harshitk-cp/engram/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -59,6 +60,9 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 	mutationLogStore := store.NewMutationLogStore(db)
 	episodeMemUsageStore := store.NewEpisodeMemoryUsageStore(db)
 	learningStatsStore := store.NewLearningStatsStore(db)
+
+	// In-memory per-tenant request metrics (observability layer).
+	metricsReg := observability.NewRegistry()
 
 	// Unit of work for atomic state-change + audit-log writes.
 	uow := store.NewUnitOfWork(db, memoryStore, mutationLogStore, contradictionStore)
@@ -194,7 +198,9 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 	agentHandler := handlers.NewAgentHandler(agentSvc)
 	memoryHandler := handlers.NewMemoryHandler(memorySvc, hybridRecallSvc, entityStore, sessionStore)
 	askHandler := handlers.NewAskHandler(hybridRecallSvc, llmClient, agentStore, logger)
-	documentHandler := handlers.NewDocumentHandler(memorySvc, llmClient, agentStore, billingStore, billingEnabled, logger)
+	documentHandler := handlers.NewDocumentHandler(memorySvc, llmClient, agentStore, entityStore, billingStore, billingEnabled, logger)
+	obsHandler := handlers.NewObservabilityHandler(billingStore, memoryStore, agentStore, entityStore, mutationLogStore, metricsReg, logger)
+	overviewHandler := handlers.NewOverviewHandler(consoleSvc, memoryStore, agentStore, entityStore, mutationLogStore, logger)
 	anchorHandler := handlers.NewAnchorHandler(entityStore, memoryStore)
 	sessionHandler := handlers.NewSessionHandler(sessionStore, entityStore, agentStore, 0)
 	canonHandler := handlers.NewCanonHandler(memorySvc, memoryStore)
@@ -320,6 +326,7 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(mw.SessionOrAPIKey(apiKeyStore, authSvc, config.CORSAllowedOrigins()))
 		r.Use(mw.RequireWriteForMutations)
+		r.Use(mw.TenantMetrics(metricsReg))
 
 		// Key management (admin scope required)
 		r.Route("/keys", func(r chi.Router) {
@@ -378,9 +385,15 @@ func NewApp(db *pgxpool.Pool, logger *zap.Logger) *App {
 			r.Get("/{id}/mutations", learningHandler.GetMutationHistory)
 		})
 
-		r.Get("/ask", askHandler.Ask)
+		r.With(mw.EnforceAskQuota(billingStore, billingEnabled)).Get("/ask", askHandler.Ask)
 
-		r.Post("/documents/ingest", documentHandler.Ingest)
+		r.With(mw.EnforceImportQuota(billingStore, billingEnabled)).Post("/documents/ingest", documentHandler.Ingest)
+
+		// Overview
+		r.Get("/overview", overviewHandler.Overview)
+
+		// Observability (premium)
+		r.With(mw.EnforceObservability(billingStore, billingEnabled)).Get("/observability/overview", obsHandler.Overview)
 
 		// Provenance Firewall: review-queue decisions (admin-scoped).
 		r.Route("/quarantine", func(r chi.Router) {

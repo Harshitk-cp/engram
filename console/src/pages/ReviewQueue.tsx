@@ -4,15 +4,25 @@ import { Api } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
 import { AsyncView } from "../components/ui";
+import { ConfBar } from "../components/charts";
+import { useConfirm, usePrompt } from "../components/Dialog";
 
 export default function ReviewQueue() {
   const { agentId = "" } = useParams();
   const state = useAsync(() => Api.reviewQueue(agentId), [agentId]);
+  const confirm = useConfirm();
+  const prompt = usePrompt();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   async function resolve(keepId: string, demoteId: string) {
-    const reason = window.prompt("Reason for resolving this contradiction (recorded in the audit trail):");
+    const reason = await prompt({
+      title: "Resolve contradiction",
+      message: "Archive the demoted belief and keep the other.",
+      placeholder: "Reason (recorded in the audit trail)",
+      multiline: true,
+      required: true,
+    });
     if (!reason) return;
     setBusy(demoteId);
     setMsg(null);
@@ -48,7 +58,13 @@ export default function ReviewQueue() {
 
   const dismiss = (id: string) =>
     act(id, async () => {
-      const reason = window.prompt("Dismiss this staleness flag without changing the belief. Reason (recorded in the audit trail):", "reviewed — still acceptable");
+      const reason = await prompt({
+        title: "Dismiss staleness flag",
+        message: "Clear the flag without changing the belief.",
+        placeholder: "Reason (recorded in the audit trail)",
+        defaultValue: "reviewed — still acceptable",
+        multiline: true,
+      });
       if (reason === null) return false;
       await Api.reviewAction(id, "dismiss", reason);
       return true;
@@ -56,9 +72,19 @@ export default function ReviewQueue() {
 
   const correct = (id: string, current: string) =>
     act(id, async () => {
-      const content = window.prompt("Corrected belief text (recorded as an audited admin override):", current);
+      const content = await prompt({
+        title: "Correct belief",
+        message: "New belief text (recorded as an audited admin override).",
+        defaultValue: current,
+        multiline: true,
+      });
       if (content === null || content.trim() === "" || content === current) return false;
-      const reason = window.prompt("Reason for the correction (recorded in the audit trail):", "corrected during review");
+      const reason = await prompt({
+        title: "Reason for correction",
+        message: "Recorded in the audit trail.",
+        defaultValue: "corrected during review",
+        multiline: true,
+      });
       if (reason === null) return false;
       await Api.updateMemory(id, { content, reason });
       return true;
@@ -66,7 +92,15 @@ export default function ReviewQueue() {
 
   const forget = (id: string) =>
     act(id, async () => {
-      if (!window.confirm("Forget this belief entirely? It is removed from recall; the deletion is recorded on the audit chain.")) return false;
+      if (
+        !(await confirm({
+          title: "Forget this belief?",
+          message: "It is removed from recall; the deletion is recorded on the audit chain.",
+          danger: true,
+          confirmLabel: "Forget",
+        }))
+      )
+        return false;
       await Api.deleteMemory(id);
       return true;
     }, "Forgotten — the belief was deleted and the deletion recorded on the audit chain.");
@@ -86,8 +120,8 @@ export default function ReviewQueue() {
               <div key={item.memory.id} className="review-item">
                 <div className="row-between">
                   <div className="row">
-                    <span className={`pill ${item.tier}`}>{item.tier}</span>
-                    <span className="conf">confidence {item.memory.confidence.toFixed(2)}</span>
+                    <span className={`chip ${item.tier}`}>{item.tier}</span>
+                    <ConfBar value={item.memory.confidence} tier={item.tier} />
                   </div>
                   <Link className="link" to={`/memories/${item.memory.id}`}>History →</Link>
                 </div>

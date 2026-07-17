@@ -22,7 +22,8 @@ import (
 // so tenant isolation, key scopes, quota, and audit are enforced exactly as for
 // a direct API call, with no network hop. An optional default agent may be given
 // as ?agent_id= or the X-Engram-Agent-Id header (otherwise tools take agent_id
-// as a parameter).
+// as a parameter). An optional ?subject= (or X-Engram-Subject) binds the whole
+// connection to one subject/anchor, so every write/recall is scoped to it.
 //
 // Auth is enforced by the APIKeyAuth middleware mounted in front of this route,
 // which rejects missing/invalid keys with 401 before we get here.
@@ -51,11 +52,21 @@ func (h *MCPHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	if agentID == "" {
 		agentID = r.Header.Get("X-Engram-Agent-Id")
 	}
+	// Optional per-connection default subject: scopes every write/recall that
+	// omits an anchor to this subject (auto-created on first use), so a client
+	// that never passes an anchor still gets per-subject isolation.
+	subject := r.URL.Query().Get("subject")
+	if subject == "" {
+		subject = r.Header.Get("X-Engram-Subject")
+	}
 
 	// Per-request MCP server bound to the caller's key. The client reuses the
 	// shared in-process transport; the key is set per outgoing request, so
 	// sharing the underlying *http.Client across tenants is safe.
 	client := mcp.NewClientWithHTTP(h.baseURL, rawKey, agentID, h.httpClient)
+	if subject != "" {
+		client.SetDefaultAnchor(subject)
+	}
 	server := mcp.NewServer("engram", "0.1.0")
 	mcp.RegisterTools(server, client)
 	mcp.RegisterResources(server, client)

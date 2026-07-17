@@ -4,14 +4,26 @@ import { Api } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
 import { AsyncView } from "../components/ui";
+import { useConfirm, usePrompt } from "../components/Dialog";
 
 export default function Subjects() {
   const state = useAsync(() => Api.anchors(200), []);
+  const confirm = useConfirm();
+  const prompt = usePrompt();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   async function shred(id: string, name: string) {
-    const reason = window.prompt(`Crypto-shred all data for "${name}"?\n\nThis encrypts every memory about this subject (and anything derived from them) under a discarded key — irreversible. The audit trail keeps proof the data existed and was erased.\n\nReason (recorded in the audit chain):`);
+    const reason = await prompt({
+      title: `Crypto-shred "${name}"?`,
+      message:
+        "Encrypts every memory about this subject (and anything derived from them) under a discarded key — irreversible. The audit trail keeps proof the data existed and was erased.",
+      placeholder: "Reason (recorded in the audit chain)",
+      multiline: true,
+      required: true,
+      danger: true,
+      confirmLabel: "Crypto-shred",
+    });
     if (!reason) return;
     setBusy(id); setMsg(null);
     try {
@@ -24,7 +36,16 @@ export default function Subjects() {
   }
 
   async function purge(id: string, name: string) {
-    if (!window.confirm(`Hard-purge "${name}"?\n\nThis permanently DELETES every memory about this subject, everything derived from them, and the subject record itself. A redaction record remains in the audit chain. This cannot be undone.`)) return;
+    if (
+      !(await confirm({
+        title: `Hard-purge "${name}"?`,
+        message:
+          "Permanently DELETES every memory about this subject, everything derived from them, and the subject record itself. A redaction record remains in the audit chain. This cannot be undone.",
+        danger: true,
+        confirmLabel: "Purge",
+      }))
+    )
+      return;
     setBusy(id); setMsg(null);
     try {
       const r = await Api.purgeSubject(id);
@@ -61,7 +82,7 @@ export default function Subjects() {
                       <div style={{ fontWeight: 600 }}>{a.name}</div>
                       <div className="mono" style={{ fontSize: "0.72rem", opacity: 0.6 }}>{a.id}</div>
                     </td>
-                    <td><span className="pill">{a.entity_type}</span></td>
+                    <td><span className="chip">{a.entity_type}</span></td>
                     <td className="mono" style={{ fontSize: "0.8rem" }}>{a.external_id || "—"}</td>
                     <td className="muted" style={{ fontSize: "0.8rem" }}>{a.created_at ? new Date(a.created_at).toLocaleDateString() : "—"}</td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>

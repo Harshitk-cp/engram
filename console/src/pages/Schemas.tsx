@@ -3,7 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { Api, ConsolidationResult } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
-import { AsyncView } from "../components/ui";
+import { AsyncView, Stat } from "../components/ui";
+import { ConfBar } from "../components/charts";
 
 export default function Schemas() {
   const { agentId = "" } = useParams();
@@ -46,20 +47,20 @@ export default function Schemas() {
           </div>
         </div>
         <button className="btn" disabled={busy} onClick={consolidate}>
-          {busy ? "Consolidating…" : "▶ Run consolidation"}
+          {busy ? "Consolidating…" : "Run consolidation"}
         </button>
       </div>
 
-      {err && <div className="notice" style={{ marginBottom: 14, color: "#fb7185" }}>{err}</div>}
+      {err && <div className="notice" style={{ marginBottom: 14, color: "var(--danger)" }}>{err}</div>}
       {result && (
-        <div className="card" style={{ marginBottom: 18 }}>
-          <strong>Consolidation complete</strong>
-          <div className="row" style={{ gap: 18, marginTop: 8, flexWrap: "wrap" }}>
-            <span className="conf"><b>{result.schemas_detected}</b> schemas detected</span>
-            <span className="conf"><b>{result.schemas_updated}</b> updated</span>
-            <span className="conf"><b>{result.procedures_learned}</b> procedures</span>
-            <span className="conf"><b>{result.memories_merged}</b> merged</span>
-            <span className="conf"><b>{result.memories_decayed}</b> decayed</span>
+        <div style={{ marginBottom: 18 }}>
+          <div className="muted" style={{ marginBottom: 8, fontSize: "0.85rem" }}>Consolidation complete</div>
+          <div className="stat-grid">
+            <Stat label="Schemas detected" value={result.schemas_detected} />
+            <Stat label="Schemas updated" value={result.schemas_updated} />
+            <Stat label="Procedures" value={result.procedures_learned} />
+            <Stat label="Memories merged" value={result.memories_merged} />
+            <Stat label="Memories decayed" value={result.memories_decayed} />
           </div>
         </div>
       )}
@@ -72,9 +73,9 @@ export default function Schemas() {
                 <div className="row-between">
                   <div className="row">
                     <strong>{s.name}</strong>
-                    <span className="pill">{s.schema_type}</span>
+                    <span className="chip">{s.schema_type}</span>
                   </div>
-                  <span className="conf">confidence {s.confidence.toFixed(2)}</span>
+                  <ConfBar value={s.confidence} />
                 </div>
                 {s.description && <p className="muted" style={{ margin: "8px 0" }}>{s.description}</p>}
                 <div className="row-between">

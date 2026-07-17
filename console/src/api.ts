@@ -150,10 +150,58 @@ export interface AskResult {
 }
 export interface DocumentIngestResult {
   filename: string; mode: string; chunks: number; memories_created: number;
-  memories_reinforced?: number; quarantined?: boolean; truncated?: boolean;
+  memories_reinforced?: number; target?: string; quarantined?: boolean; truncated?: boolean;
+}
+export type ImportTarget = "agent" | "subject" | "canon";
+
+export interface OpMetrics {
+  count: number; errors: number; error_pct: number;
+  mean_ms: number; p50_ms: number; p95_ms: number; p99_ms: number;
+}
+export interface ObservabilitySnapshot {
+  plan: string;
+  generated_at: string;
+  usage: { period_month: string; memories_written: number; recalls: number; asks: number; imports: number };
+  limits: {
+    max_agents: number; max_memories_per_month: number;
+    max_asks_per_month: number; max_imports_per_month: number;
+    observability: boolean; price_usd: number;
+  };
+  headroom_pct: Record<string, number>;
+  estimated_cost: { total_usd: number; by_resource: Record<string, number>; note: string };
+  performance: { total: OpMetrics; by_op: Record<string, OpMetrics> };
+  health: {
+    total_memories: number; active: number; archived: number; quarantined: number;
+    at_risk: number; needs_review: number; avg_confidence: number;
+  };
+  scale: { agents: number; subjects: number };
+  audit: {
+    valid: boolean; verified_ms: number; sealed_total: number; head_seq: number;
+    window_days: number; mutations_window: number; per_day: number; by_type: Record<string, number>;
+  };
+}
+
+export interface ActivityPoint { date: string; count: number; }
+export interface AgentSummary {
+  agent_id: string; name: string; total_memories: number;
+  tier_counts: Record<string, number>; needs_review: number;
+  contradictions: number; stability_score?: number; learning_velocity?: number;
+}
+export interface OverviewSnapshot {
+  generated_at: string;
+  health: {
+    total_memories: number; active: number; archived: number; quarantined: number;
+    at_risk: number; needs_review: number; avg_confidence: number;
+  };
+  attention: { needs_review: number; quarantined: number; contradictions: number; total: number };
+  audit: { valid: boolean; verified_ms: number; sealed_total: number; head_seq: number };
+  activity: ActivityPoint[];
+  scale: { agents: number; subjects: number };
+  agents: AgentSummary[];
 }
 
 export const Api = {
+  overview: () => req<OverviewSnapshot>("/v1/overview"),
   listAgents: (limit = 50, offset = 0) =>
     req<{ agents: Agent[]; total: number; count: number; limit: number; offset: number }>(
       `/v1/agents/?limit=${limit}&offset=${offset}`
@@ -165,6 +213,7 @@ export const Api = {
       body: JSON.stringify(external_id ? { name, external_id } : { name }),
     }),
   dashboard: (agentId: string) => req<Dashboard>(`/v1/agents/${agentId}/dashboard`),
+  observability: () => req<ObservabilitySnapshot>("/v1/observability/overview"),
   // Studio · Ask — grounded Q&A across one/several/all agents (empty agentIds = all).
   ask: (query: string, agentIds: string[] = [], topK = 10) => {
     const p = new URLSearchParams({ query, top_k: String(topK) });
@@ -179,12 +228,16 @@ export const Api = {
     agentId: string,
     mode: "extract" | "verbatim",
     quarantine = false,
-    onProgress?: (p: { processed: number; total: number }) => void
+    onProgress?: (p: { processed: number; total: number }) => void,
+    target: ImportTarget = "agent",
+    anchorExternalId?: string
   ): Promise<DocumentIngestResult> => {
     const fd = new FormData();
     fd.append("file", file);
     fd.append("agent_id", agentId);
     fd.append("mode", mode);
+    fd.append("target", target);
+    if (target === "subject" && anchorExternalId) fd.append("anchor_external_id", anchorExternalId);
     if (quarantine) fd.append("quarantine", "true");
     const res = await fetch("/v1/documents/ingest", { method: "POST", credentials: "include", body: fd });
     if (res.status === 401) window.dispatchEvent(new CustomEvent("engram:unauthorized"));
@@ -199,7 +252,7 @@ export const Api = {
     const decoder = new TextDecoder();
     let buf = "";
     let done: DocumentIngestResult | undefined;
-    for (;;) {
+    for (; ;) {
       const { value, done: finished } = await reader.read();
       if (value) buf += decoder.decode(value, { stream: true });
       let nl: number;

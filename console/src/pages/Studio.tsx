@@ -1,8 +1,26 @@
 import { useState, useEffect } from "react";
-import { Api } from "../api";
-import type { AskResult, DocumentIngestResult } from "../api";
+import { Link } from "react-router-dom";
+import { Api, ApiError } from "../api";
+import type { AskResult, DocumentIngestResult, ImportTarget } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
+import { Segmented } from "../components/ui";
+import { CheckIcon } from "../components/icons";
+
+function UpgradeNotice({ message }: { message: string }) {
+  return (
+    <div className="card" style={{ borderColor: "var(--accent-border)", background: "var(--accent-dim)" }}>
+      <div className="row-between" style={{ gap: 12 }}>
+        <span className="secondary">{message}</span>
+        <Link to="/billing"><button className="sm">View plans</button></Link>
+      </div>
+    </div>
+  );
+}
+
+function isPaymentRequired(e: unknown): e is ApiError {
+  return e instanceof ApiError && e.status === 402;
+}
 
 type Tab = "ask" | "import";
 
@@ -37,9 +55,12 @@ export default function Studio() {
         <h2>Studio</h2>
         <p>Ask questions across one, several, or all of your agents' memory as a single store — or import documents as memories.</p>
       </div>
-      <div className="row" style={{ marginBottom: 18 }}>
-        <button className={tab === "ask" ? "sm" : "secondary sm"} onClick={() => setTab("ask")}>Ask</button>
-        <button className={tab === "import" ? "sm" : "secondary sm"} onClick={() => setTab("import")}>Import</button>
+      <div style={{ marginBottom: 18 }}>
+        <Segmented<Tab>
+          value={tab}
+          onChange={setTab}
+          options={[{ value: "ask", label: "Ask" }, { value: "import", label: "Import" }]}
+        />
       </div>
       {tab === "ask" ? <AskPanel /> : <ImportPanel />}
     </Layout>
@@ -54,6 +75,7 @@ function AskPanel() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<AskResult | null>(cache.ask.result);
+  const [upgrade, setUpgrade] = useState<string | null>(null);
 
   useEffect(() => { cache.ask.scope = scope; }, [scope]);
   useEffect(() => { cache.ask.selected = selected; }, [selected]);
@@ -65,6 +87,7 @@ function AskPanel() {
 
   const ask = async () => {
     setErr(null);
+    setUpgrade(null);
     if (!q.trim()) {
       setErr("Enter a question");
       return;
@@ -78,7 +101,8 @@ function AskPanel() {
     try {
       setResult(await Api.ask(q.trim(), ids, 10));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Ask failed");
+      if (isPaymentRequired(e)) setUpgrade(e.message);
+      else setErr(e instanceof Error ? e.message : "Ask failed");
     } finally {
       setBusy(false);
     }
@@ -91,13 +115,12 @@ function AskPanel() {
       <div className="card grid" style={{ gap: 16 }}>
         <div>
           <label>Search scope</label>
-          <div className="row" style={{ marginBottom: 8 }}>
-            <button type="button" className={scope === "all" ? "sm" : "secondary sm"} onClick={() => setScope("all")}>
-              All agents (as one memory)
-            </button>
-            <button type="button" className={scope === "select" ? "sm" : "secondary sm"} onClick={() => setScope("select")}>
-              Pick agents
-            </button>
+          <div style={{ marginBottom: 8 }}>
+            <Segmented<"all" | "select">
+              value={scope}
+              onChange={setScope}
+              options={[{ value: "all", label: "All agents (as one memory)" }, { value: "select", label: "Pick agents" }]}
+            />
           </div>
           {scope === "select" && (
             <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
@@ -135,6 +158,7 @@ function AskPanel() {
           </p>
         </div>
 
+        {upgrade && <UpgradeNotice message={upgrade} />}
         {err && <div className="error-box">{err}</div>}
         <div className="row">
           <button disabled={busy} onClick={ask}>
@@ -169,7 +193,7 @@ function AskPanel() {
               <div className="grid" style={{ gap: 10 }}>
                 {result.citations.map((c) => (
                   <div key={c.memory_id} className="row" style={{ gap: 10, alignItems: "flex-start" }}>
-                    <span className="badge mono">[{c.index}]</span>
+                    <span className="chip mono">[{c.index}]</span>
                     <div style={{ flex: 1 }}>
                       <div>{c.content}</div>
                       <div className="muted" style={{ fontSize: "0.78rem", marginTop: 3 }}>
@@ -198,6 +222,9 @@ function ImportPanel() {
   const [err, setErr] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null);
   const [result, setResult] = useState<DocumentIngestResult | null>(cache.imp.result);
+  const [upgrade, setUpgrade] = useState<string | null>(null);
+  const [target, setTarget] = useState<ImportTarget>("agent");
+  const [subjectId, setSubjectId] = useState("");
 
   useEffect(() => { cache.imp.agentId = agentId; }, [agentId]);
   useEffect(() => { cache.imp.mode = mode; }, [mode]);
@@ -208,6 +235,7 @@ function ImportPanel() {
 
   const upload = async () => {
     setErr(null);
+    setUpgrade(null);
     setResult(null);
     setProgress(null);
     if (!agentId) {
@@ -218,11 +246,16 @@ function ImportPanel() {
       setErr("Choose a file to upload");
       return;
     }
+    if (target === "subject" && !subjectId.trim()) {
+      setErr("Enter a subject id to import into");
+      return;
+    }
     setBusy(true);
     try {
-      setResult(await Api.uploadDocument(file, agentId, mode, quarantine, (p) => setProgress(p)));
+      setResult(await Api.uploadDocument(file, agentId, mode, quarantine, (p) => setProgress(p), target, subjectId.trim() || undefined));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Upload failed");
+      if (isPaymentRequired(e)) setUpgrade(e.message);
+      else setErr(e instanceof Error ? e.message : "Upload failed");
     } finally {
       setBusy(false);
       setProgress(null);
@@ -235,7 +268,7 @@ function ImportPanel() {
     <div className="grid" style={{ gap: 16, maxWidth: 720 }}>
       <div className="card grid" style={{ gap: 16 }}>
         <div>
-          <label>Target agent</label>
+          <label>Ingesting agent</label>
           <select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
             <option value="">Select an agent…</option>
             {list.map((a) => (
@@ -245,14 +278,42 @@ function ImportPanel() {
         </div>
 
         <div>
+          <label>Import into</label>
+          <div style={{ marginBottom: 8 }}>
+            <Segmented<ImportTarget>
+              value={target}
+              onChange={setTarget}
+              options={[
+                { value: "agent", label: "This agent" },
+                { value: "subject", label: "A subject" },
+                { value: "canon", label: "Organization" },
+              ]}
+            />
+          </div>
+          {target === "subject" && (
+            <input
+              placeholder="Subject id (e.g. customer-123) — created if new"
+              value={subjectId}
+              onChange={(e) => setSubjectId(e.target.value)}
+            />
+          )}
+          <p className="muted" style={{ fontSize: "0.78rem", marginTop: 6 }}>
+            {target === "agent"
+              ? "Private to the selected agent."
+              : target === "subject"
+                ? "Scoped to a subject/anchor — recalled per-subject and erasable on request (GDPR)."
+                : "Organization-wide canon — shared authoritative knowledge across all agents."}
+          </p>
+        </div>
+
+        <div>
           <label>How to ingest</label>
-          <div className="row" style={{ marginBottom: 8 }}>
-            <button type="button" className={mode === "extract" ? "sm" : "secondary sm"} onClick={() => setMode("extract")}>
-              Extract facts (LLM)
-            </button>
-            <button type="button" className={mode === "verbatim" ? "sm" : "secondary sm"} onClick={() => setMode("verbatim")}>
-              Store chunks verbatim
-            </button>
+          <div style={{ marginBottom: 8 }}>
+            <Segmented<"extract" | "verbatim">
+              value={mode}
+              onChange={setMode}
+              options={[{ value: "extract", label: "Extract facts (LLM)" }, { value: "verbatim", label: "Store chunks verbatim" }]}
+            />
           </div>
           <p className="muted" style={{ fontSize: "0.78rem" }}>
             {mode === "extract"
@@ -278,6 +339,7 @@ function ImportPanel() {
           </p>
         </div>
 
+        {upgrade && <UpgradeNotice message={upgrade} />}
         {err && <div className="error-box">{err}</div>}
         {busy && (
           <div className="grid" style={{ gap: 6 }}>
@@ -299,14 +361,9 @@ function ImportPanel() {
       </div>
 
       {result && (
-        <div className="card" style={{ borderColor: "var(--success)" }}>
+        <div className="card" style={{ borderColor: "rgba(74,222,128,0.28)" }}>
           <div className="row" style={{ gap: 10 }}>
-            <span
-              className="badge"
-              style={{ background: "rgba(74,222,128,0.12)", color: "var(--success)", borderColor: "rgba(74,222,128,0.3)" }}
-            >
-              ✓ Done
-            </span>
+            <span className="chip ok"><CheckIcon size={13} /> Done</span>
             <span className="secondary">
               <strong>{result.memories_created}</strong> new{" "}
               {result.memories_reinforced ? <>(+{result.memories_reinforced} reinforced) </> : null}
@@ -321,7 +378,7 @@ function ImportPanel() {
           )}
           {result.truncated && (
             <p className="muted" style={{ marginTop: 8, fontSize: "0.8rem" }}>
-              ⚠ Document was large; only the first portion was ingested.
+              Document was large; only the first portion was ingested.
             </p>
           )}
         </div>

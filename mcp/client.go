@@ -14,10 +14,11 @@ import (
 
 // Client is an HTTP client for the Engram API.
 type Client struct {
-	baseURL string
-	apiKey  string
-	agentID string
-	http    *http.Client
+	baseURL       string
+	apiKey        string
+	agentID       string
+	defaultAnchor string
+	http          *http.Client
 }
 
 // NewClient creates an Engram API client.
@@ -44,6 +45,21 @@ func NewClientWithHTTP(baseURL, apiKey, agentID string, hc *http.Client) *Client
 }
 
 func (c *Client) AgentID() string { return c.agentID }
+
+// SetDefaultAnchor binds this client to a subject so any tool call that omits an
+// anchor is scoped to that subject. Used for a per-connection default subject
+// (the ?subject= param on the hosted /mcp URL), so a client that never passes an
+// anchor still writes/reads per-subject instead of into the agent's general memory.
+func (c *Client) SetDefaultAnchor(anchor string) { c.defaultAnchor = anchor }
+
+// ResolveAnchor returns the supplied anchor, or the connection's default subject
+// when the caller omitted one.
+func (c *Client) ResolveAnchor(anchor string) string {
+	if anchor == "" {
+		return c.defaultAnchor
+	}
+	return anchor
+}
 
 // MemoryResult is returned by Remember.
 type MemoryResult struct {
@@ -86,6 +102,7 @@ func (c *Client) Remember(ctx context.Context, agentID, content, memType, source
 	if agentID == "" {
 		agentID = c.agentID
 	}
+	anchor = c.ResolveAnchor(anchor)
 	body := map[string]interface{}{
 		"agent_id": agentID,
 		"content":  content,
@@ -125,6 +142,7 @@ func (c *Client) Recall(ctx context.Context, agentID, query string, topK int, gr
 	if agentID == "" {
 		agentID = c.agentID
 	}
+	anchor = c.ResolveAnchor(anchor)
 	if topK <= 0 {
 		topK = 10
 	}

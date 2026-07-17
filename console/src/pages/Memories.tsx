@@ -4,6 +4,7 @@ import { Api } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
 import { AsyncView, Pager } from "../components/ui";
+import { ConfBar } from "../components/charts";
 import { tierOf, displayContent } from "../format";
 
 const PAGE = 25;
@@ -81,10 +82,10 @@ export default function Memories() {
                     return (
                       <tr key={m.id}>
                         <td style={{ maxWidth: 420 }}>{displayContent(m.content)}</td>
-                        <td><span className="pill">{sourceLabel(m.provenance)}</span></td>
-                        <td><span className="pill">{m.type}</span></td>
-                        <td><span className={`pill ${t}`}>{t}</span></td>
-                        <td className="conf">{m.confidence.toFixed(2)}</td>
+                        <td><span className="chip">{sourceLabel(m.provenance)}</span></td>
+                        <td><span className="chip">{m.type}</span></td>
+                        <td><span className={`chip ${t}`}>{t}</span></td>
+                        <td><ConfBar value={m.confidence} tier={t} /></td>
                         <td><Link className="link" to={`/memories/${m.id}`}>History →</Link></td>
                       </tr>
                     );

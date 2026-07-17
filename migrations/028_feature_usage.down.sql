@@ -1,0 +1,7 @@
+BEGIN;
+
+ALTER TABLE usage_counters
+    DROP COLUMN IF EXISTS asks,
+    DROP COLUMN IF EXISTS imports;
+
+COMMIT;

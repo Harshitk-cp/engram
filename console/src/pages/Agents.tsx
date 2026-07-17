@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Api } from "../api";
+import { useNavigate } from "react-router-dom";
+import { Api, AgentSummary } from "../api";
 import { useAsync } from "../hooks";
 import { Layout } from "../components/Layout";
 import { AsyncView, Pager } from "../components/ui";
+import { AgentCard } from "../components/AgentCard";
 
 const PAGE = 24;
 
@@ -12,12 +13,16 @@ export default function Agents() {
   const [offset, setOffset] = useState(0);
   const [query, setQuery] = useState("");
   const state = useAsync(() => Api.listAgents(PAGE, offset), [offset]);
+  const overview = useAsync(() => Api.overview(), []);
 
   const [creating, setCreating] = useState(false);
   const [extId, setExtId] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  const summaryById = new Map<string, AgentSummary>();
+  (overview.data?.agents ?? []).forEach((s) => summaryById.set(s.agent_id, s));
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -76,13 +81,27 @@ export default function Agents() {
           );
           return (
             <>
-              <div className="cards">
-                {agents.map((a) => (
-                  <Link key={a.id} to={`/agents/${a.id}`} className="card clickable">
-                    <div className="card-title">{a.name || "Unnamed agent"}</div>
-                    <div className="muted mono" style={{ marginTop: 6 }}>{a.external_id || a.id}</div>
-                  </Link>
-                ))}
+              <div className="agent-grid">
+                {agents.map((a) => {
+                  const s = summaryById.get(a.id);
+                  return s ? (
+                    <AgentCard key={a.id} a={s} subtitle={a.external_id || undefined} />
+                  ) : (
+                    <AgentCard
+                      key={a.id}
+                      lite
+                      subtitle={a.external_id || a.id}
+                      a={{
+                        agent_id: a.id,
+                        name: a.name || "Unnamed agent",
+                        total_memories: 0,
+                        tier_counts: {},
+                        needs_review: 0,
+                        contradictions: 0,
+                      }}
+                    />
+                  );
+                })}
               </div>
               <Pager offset={offset} limit={PAGE} total={data.total} onPage={setOffset} />
             </>

@@ -31,25 +31,27 @@ type DocumentHandler struct {
 	memories       *service.MemoryService
 	llm            domain.LLMClient
 	agents         *store.AgentStore
+	anchors        *store.EntityStore
 	billing        domain.BillingStore
 	billingEnabled bool
 	logger         *zap.Logger
 }
 
-func NewDocumentHandler(memories *service.MemoryService, llm domain.LLMClient, agents *store.AgentStore, billing domain.BillingStore, billingEnabled bool, logger *zap.Logger) *DocumentHandler {
-	return &DocumentHandler{memories: memories, llm: llm, agents: agents, billing: billing, billingEnabled: billingEnabled, logger: logger}
+func NewDocumentHandler(memories *service.MemoryService, llm domain.LLMClient, agents *store.AgentStore, anchors *store.EntityStore, billing domain.BillingStore, billingEnabled bool, logger *zap.Logger) *DocumentHandler {
+	return &DocumentHandler{memories: memories, llm: llm, agents: agents, anchors: anchors, billing: billing, billingEnabled: billingEnabled, logger: logger}
 }
 
 // documentIngestResponse is the terminal "done" event of the progress stream.
 type documentIngestResponse struct {
-	Event           string `json:"event"`
-	Filename        string `json:"filename"`
-	Mode            string `json:"mode"`
-	Chunks             int  `json:"chunks"`
-	MemoriesCreated    int  `json:"memories_created"`
-	MemoriesReinforced int  `json:"memories_reinforced,omitempty"`
-	Quarantined        bool `json:"quarantined,omitempty"`
-	Truncated          bool `json:"truncated,omitempty"`
+	Event              string `json:"event"`
+	Filename           string `json:"filename"`
+	Mode               string `json:"mode"`
+	Chunks             int    `json:"chunks"`
+	MemoriesCreated    int    `json:"memories_created"`
+	MemoriesReinforced int    `json:"memories_reinforced,omitempty"`
+	Target             string `json:"target,omitempty"`
+	Quarantined        bool   `json:"quarantined,omitempty"`
+	Truncated          bool   `json:"truncated,omitempty"`
 }
 
 // Ingest handles POST /v1/documents/ingest (multipart/form-data):
@@ -108,6 +110,29 @@ func (h *DocumentHandler) Ingest(w http.ResponseWriter, r *http.Request) {
 	}
 	quarantine := r.FormValue("quarantine") == "true"
 
+	target := strings.ToLower(strings.TrimSpace(r.FormValue("target")))
+	if target == "" {
+		target = "agent"
+	}
+	if target != "agent" && target != "subject" && target != "canon" {
+		writeError(w, http.StatusBadRequest, "target must be 'agent', 'subject', or 'canon'")
+		return
+	}
+	var anchorID *uuid.UUID
+	if target == "subject" {
+		ext := strings.TrimSpace(r.FormValue("anchor_external_id"))
+		if ext == "" {
+			writeError(w, http.StatusBadRequest, "subject import requires anchor_external_id (the subject's id)")
+			return
+		}
+		aid, err := h.resolveAnchor(r.Context(), tenant.ID, ext)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		anchorID = aid
+	}
+
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "missing file")
@@ -159,10 +184,18 @@ func (h *DocumentHandler) Ingest(w http.ResponseWriter, r *http.Request) {
 
 	emit(map[string]any{"event": "start", "total": total, "mode": mode})
 
-	source := "document:" + header.Filename
+	wt := writeTarget{
+		agentID:    agentID,
+		tenantID:   tenant.ID,
+		source:     "document:" + header.Filename,
+		mode:       mode,
+		quarantine: quarantine,
+		binding:    target,
+		anchorID:   anchorID,
+	}
 	created, reinforced := 0, 0
 	for i, chunk := range chunks {
-		c, rf := h.ingestChunk(r, agentID, tenant.ID, source, mode, quarantine, chunk)
+		c, rf := h.ingestChunk(r, wt, chunk)
 		created += c
 		reinforced += rf
 		emit(map[string]any{"event": "progress", "processed": i + 1, "total": total, "created": created, "reinforced": reinforced})
@@ -184,6 +217,7 @@ func (h *DocumentHandler) Ingest(w http.ResponseWriter, r *http.Request) {
 		Chunks:             total,
 		MemoriesCreated:    created,
 		MemoriesReinforced: reinforced,
+		Target:             target,
 		Quarantined:        quarantine,
 		Truncated:          truncated,
 	})
@@ -192,20 +226,32 @@ func (h *DocumentHandler) Ingest(w http.ResponseWriter, r *http.Request) {
 // ingestChunk stores one chunk and returns how many memories it produced. In
 // extract mode it pulls atomic beliefs via the LLM, falling back to verbatim if
 // that call fails so no content is silently dropped.
-func (h *DocumentHandler) ingestChunk(r *http.Request, agentID, tenantID uuid.UUID, source, mode string, quarantine bool, chunk string) (created, reinforced int) {
+// writeTarget captures where an imported document's chunks land: the ingesting
+// agent's private memory (default), a specific subject/anchor, or org canon.
+type writeTarget struct {
+	agentID    uuid.UUID
+	tenantID   uuid.UUID
+	source     string
+	mode       string
+	quarantine bool
+	binding    string     // "agent" | "subject" | "canon"
+	anchorID   *uuid.UUID // set when binding == "subject"
+}
+
+func (h *DocumentHandler) ingestChunk(r *http.Request, wt writeTarget, chunk string) (created, reinforced int) {
 	verbatim := func() (int, int) {
-		return h.create(r, &domain.Memory{
-			AgentID:    agentID,
-			TenantID:   tenantID,
+		return h.write(r, wt, &domain.Memory{
+			AgentID:    wt.agentID,
+			TenantID:   wt.tenantID,
 			Type:       domain.MemoryTypeFact,
 			Content:    chunk,
 			Provenance: domain.ProvenanceTool,
-			Source:     source,
-			Quarantine: quarantine,
+			Source:     wt.source,
+			Quarantine: wt.quarantine,
 		})
 	}
 
-	if mode == "verbatim" {
+	if wt.mode == "verbatim" {
 		return verbatim()
 	}
 
@@ -218,15 +264,15 @@ func (h *DocumentHandler) ingestChunk(r *http.Request, agentID, tenantID uuid.UU
 		if strings.TrimSpace(f.Content) == "" {
 			continue
 		}
-		c, rf := h.create(r, &domain.Memory{
-			AgentID:    agentID,
-			TenantID:   tenantID,
+		c, rf := h.write(r, wt, &domain.Memory{
+			AgentID:    wt.agentID,
+			TenantID:   wt.tenantID,
 			Type:       f.Type,
 			Content:    f.Content,
 			Confidence: f.Confidence,
 			Provenance: domain.ProvenanceTool,
-			Source:     source,
-			Quarantine: quarantine,
+			Source:     wt.source,
+			Quarantine: wt.quarantine,
 		})
 		created += c
 		reinforced += rf
@@ -237,16 +283,46 @@ func (h *DocumentHandler) ingestChunk(r *http.Request, agentID, tenantID uuid.UU
 // create stores one memory and reports whether it produced a new row or merely
 // reinforced an existing belief. Both are writes, but only new rows count as
 // "created". Returns (0, 0) on failure (logged).
-func (h *DocumentHandler) create(r *http.Request, m *domain.Memory) (created, reinforced int) {
-	res, err := h.memories.Create(r.Context(), m)
+func (h *DocumentHandler) write(r *http.Request, wt writeTarget, m *domain.Memory) (created, reinforced int) {
+	var (
+		res *service.CreateResult
+		err error
+	)
+	switch wt.binding {
+	case "canon":
+		res, err = h.memories.CreateCanon(r.Context(), m)
+	case "subject":
+		m.Binding = domain.BindingAnchored
+		m.AnchorID = wt.anchorID
+		res, err = h.memories.Create(r.Context(), m)
+	default: // agent-private
+		res, err = h.memories.Create(r.Context(), m)
+	}
 	if err != nil {
-		h.logger.Warn("document memory create failed", zap.Error(err))
+		h.logger.Warn("document memory write failed", zap.String("binding", wt.binding), zap.Error(err))
 		return 0, 0
 	}
 	if res != nil && res.Reinforced {
 		return 0, 1
 	}
 	return 1, 0
+}
+
+// resolveAnchor looks up a subject anchor by external id, auto-creating one on
+// first reference so a subject import doesn't require pre-registering the subject
+// (mirrors MemoryHandler.resolveAnchor).
+func (h *DocumentHandler) resolveAnchor(ctx context.Context, tenantID uuid.UUID, externalID string) (*uuid.UUID, error) {
+	if h.anchors == nil {
+		return nil, errors.New("anchors not configured")
+	}
+	if a, err := h.anchors.FindAnchorByExternalID(ctx, tenantID, externalID); err == nil {
+		return &a.ID, nil
+	}
+	anchor := &domain.Entity{TenantID: tenantID, Name: externalID, ExternalID: externalID}
+	if err := h.anchors.CreateAnchor(ctx, anchor, nil); err != nil {
+		return nil, errors.New("failed to resolve or create subject anchor")
+	}
+	return &anchor.ID, nil
 }
 
 // memoryQuotaExceeded reports whether the org has already hit its monthly memory
